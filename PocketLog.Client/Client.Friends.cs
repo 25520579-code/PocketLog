@@ -208,7 +208,13 @@ namespace PocketLog.Client
             btnClose.Click += (s, e) => CloseFriendsDrawer();
             pnlFriendsDrawer.Controls.Add(btnClose);
 
-            var lblHead = MakeLabel("Bạn bè của bạn", 58, 18, 11F, FontStyle.Bold, clrTextMain, Math.Max(100, btnClose.Left - 66));
+            // Header title với badge lời mời
+            string headText = incomingFriendRequests.Count > 0
+                ? $"Bạn bè • {incomingFriendRequests.Count} lời mời"
+                : "Bạn bè của bạn";
+            var lblHead = MakeLabel(headText, 58, 18, 11F, FontStyle.Bold,
+                incomingFriendRequests.Count > 0 ? clrRedDanger : clrTextMain,
+                Math.Max(100, btnClose.Left - 66));
             SetControlFont(lblHead, FontBold(11F));
             lblHead.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             pnlFriendsDrawer.Controls.Add(lblHead);
@@ -260,6 +266,29 @@ namespace PocketLog.Client
                     string q = (kw ?? "").Trim().ToLower();
                     int y = 4;
 
+                    // ── SECTION: Lời mời kết bạn đến ──────────────────────────
+                    var filteredRequests = incomingFriendRequests
+                        .Where(r => string.IsNullOrEmpty(q) || r.FullName.ToLower().Contains(q) || r.Username.ToLower().Contains(q))
+                        .ToList();
+
+                    if (filteredRequests.Count > 0)
+                    {
+                        listScroll.ContentHost.Controls.Add(MakeLabel(
+                            $"Lời mời kết bạn ({filteredRequests.Count})",
+                            4, y, 8.8F, FontStyle.Bold, accentText, labelW));
+                        y += 28;
+
+                        foreach (var req in filteredRequests)
+                        {
+                            var card = BuildFriendRequestCard(req, rowW);
+                            card.Location = new Point(0, y);
+                            listScroll.ContentHost.Controls.Add(card);
+                            y += card.Height + 8;
+                        }
+                        y += 8;
+                    }
+
+                    // ── SECTION: Bạn bè đã kết nối ────────────────────────────
                     var filteredFriends = myFriends
                         .Where(f => string.IsNullOrEmpty(q) || f.Name.ToLower().Contains(q) || f.Handle.ToLower().Contains(q))
                         .ToList();
@@ -279,12 +308,15 @@ namespace PocketLog.Client
                             var card = BuildFriendItemRow(fUser, rowW, true);
                             card.Location = new Point(0, y);
                             listScroll.ContentHost.Controls.Add(card);
-                            y += 82;
+                            y += card.Height + 6;
                         }
                     }
 
                     y += 10;
+
+                    // ── SECTION: Gợi ý kết bạn ───────────────────────────────
                     var filteredSuggestions = friendSuggestions
+                        .Where(s => !string.Equals(s.FriendStatus, "IncomingPending", StringComparison.OrdinalIgnoreCase))
                         .Where(s => string.IsNullOrEmpty(q) || s.Name.ToLower().Contains(q) || s.Handle.ToLower().Contains(q))
                         .ToList();
 
@@ -335,12 +367,120 @@ namespace PocketLog.Client
             pnlDrawerBackdrop?.Invalidate();
         }
 
-        private ElevatedCardPanel BuildFriendItemRow(FriendUser u, int rowWidth, bool isAlreadyFriend)
+        /// <summary>Card hiển thị một lời mời kết bạn đến với nút Chấp nhận / Từ chối.</summary>
+        private ElevatedCardPanel BuildFriendRequestCard(FriendRequestDto req, int rowWidth)
         {
             AppPalette theme = CurrentTheme;
             var row = new ElevatedCardPanel(this)
             {
-                Size = new Size(rowWidth, 78),
+                Size = new Size(rowWidth, 102),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                CornerRadius = 18,
+                ElevationLevel = 1,
+                CardFillColor = clrSoftGreenBg,
+                CardBorderColor = clrSoftGreenBorder,
+                CardBorderThickness = 1,
+                BackColor = clrCardBg
+            };
+
+            Rectangle inner = row.InnerCardBounds;
+            string initial = GetAvatarInitial(req.FullName);
+
+            var avtHost = new Panel
+            {
+                Size = new Size(42, 42),
+                Location = new Point(inner.X + 8, inner.Y + 8),
+                BackColor = Color.Transparent
+            };
+            avtHost.Paint += (s, e) =>
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                var innerRect = new RectangleF(3f, 3f, 36f, 36f);
+                using (var br = new SolidBrush(theme.AccentPrimary))
+                    g.FillEllipse(br, innerRect);
+                using (Font f2 = FontBold(10F))
+                    TextRenderer.DrawText(g, initial, f2, Rectangle.Round(innerRect), Color.White,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                if (req.IsOnline)
+                {
+                    using var haloBr = new SolidBrush(clrSoftGreenBg);
+                    using var dotBr = new SolidBrush(theme.Success);
+                    g.FillEllipse(haloBr, 28f, 28f, 12f, 12f);
+                    g.FillEllipse(dotBr, 30f, 30f, 8f, 8f);
+                }
+            };
+
+            int textMaxW = Math.Max(100, inner.Width - 62);
+            string handleText = req.Username.StartsWith("@") ? req.Username : $"@{req.Username}";
+            string subText = string.IsNullOrWhiteSpace(req.CreatedAt) ? handleText : $"{handleText} • {req.CreatedAt}";
+            var lblName = MakeLabel(req.FullName, inner.X + 56, inner.Y + 6, 9.5F, FontStyle.Bold, clrTextMain, textMaxW);
+            lblName.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            var lblSub = MakeLabel(subText, inner.X + 56, inner.Y + 28, 8.1F, FontStyle.Regular, clrTextMuted, textMaxW);
+            lblSub.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
+            int acceptW = Math.Max(106, MeasurePillBtnWidth("Chấp nhận", 8.2F, 14, true, 13));
+            int rejectW = Math.Max(92, MeasurePillBtnWidth("Từ chối", 8.2F, 14, true, 13));
+            int btnY = inner.Y + 54;
+
+            var btnAccept = MakeBtn("Chấp nhận", inner.Right - acceptW - 8, btnY, acceptW, 32, 13,
+                clrPrimaryGreen, Color.White, clrPrimaryGreen, 0, 8.2F);
+            btnAccept.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            AttachBtnIcon(btnAccept, UiIcon.Check, Color.White, 13);
+            AttachControlImageDisposal(btnAccept);
+
+            var btnReject = MakeBtn("Từ chối", btnAccept.Left - rejectW - 8, btnY, rejectW, 32, 13,
+                clrCardBg, clrRedDanger, clrRedDanger, 1, 8.2F);
+            btnReject.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnReject.HoverState.FillColor = clrSoftRedBg;
+            AttachBtnIcon(btnReject, UiIcon.Close, clrRedDanger, 13);
+            AttachControlImageDisposal(btnReject);
+
+            btnAccept.Click += async (s, e) =>
+            {
+                btnAccept.Enabled = false;
+                btnReject.Enabled = false;
+                await SendPacketSafeAsync(TcpPacket.Create(PacketType.RESPOND_FRIEND_REQ, new RespondFriendRequestDto
+                {
+                    RequesterId = req.RequesterId,
+                    AddresseeId = currentUserId,
+                    Accept = true
+                }));
+                friendDrawerFeedback = $"Đã chấp nhận kết bạn với {req.FullName}!";
+                friendDrawerFeedbackSuccess = true;
+            };
+
+            btnReject.Click += async (s, e) =>
+            {
+                btnAccept.Enabled = false;
+                btnReject.Enabled = false;
+                await SendPacketSafeAsync(TcpPacket.Create(PacketType.RESPOND_FRIEND_REQ, new RespondFriendRequestDto
+                {
+                    RequesterId = req.RequesterId,
+                    AddresseeId = currentUserId,
+                    Accept = false
+                }));
+                friendDrawerFeedback = $"Đã từ chối lời mời từ {req.FullName}.";
+                friendDrawerFeedbackSuccess = false;
+            };
+
+            row.Controls.Add(avtHost);
+            row.Controls.Add(lblName);
+            row.Controls.Add(lblSub);
+            row.Controls.Add(btnReject);
+            row.Controls.Add(btnAccept);
+            return row;
+        }
+
+        private ElevatedCardPanel BuildFriendItemRow(FriendUser u, int rowWidth, bool isAlreadyFriend)
+        {
+            AppPalette theme = CurrentTheme;
+            bool stackActionsBelow = isAlreadyFriend && rowWidth < 410;
+            int rowHeight = stackActionsBelow ? 102 : 78;
+            var row = new ElevatedCardPanel(this)
+            {
+                Size = new Size(rowWidth, rowHeight),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 CornerRadius = 18,
                 ElevationLevel = 1,
@@ -355,7 +495,7 @@ namespace PocketLog.Client
             var avtHost = new Panel
             {
                 Size = new Size(46, 46),
-                Location = new Point(inner.X + 8, inner.Y + 12),
+                Location = new Point(inner.X + 8, stackActionsBelow ? inner.Y + 8 : inner.Y + 12),
                 BackColor = Color.Transparent
             };
             avtHost.Paint += (s, e) =>
@@ -412,28 +552,65 @@ namespace PocketLog.Client
                 }
             };
 
-            int actionBtnW = Math.Max(98, Math.Max(
-                MeasurePillBtnWidth("+ Kết bạn", 8.2F, 14),
-                MeasurePillBtnWidth("Chắc xóa?", 8.2F, 14)));
-            int textMaxW = Math.Max(70, inner.Width - 58 - actionBtnW - 12);
+            int peerUnread = isAlreadyFriend ? GetUnreadCountFromPeer(u.UserId) : 0;
+            string chatLabel = peerUnread > 0 ? $"Chat ({peerUnread})" : "Chat";
+            int actionBtnW = Math.Max(84, Math.Max(
+                MeasurePillBtnWidth("+ Kết bạn", 8.0F, 12),
+                MeasurePillBtnWidth("Chắc xóa?", 8.0F, 12)));
+            int chatBtnW = isAlreadyFriend ? Math.Max(68, MeasurePillBtnWidth(chatLabel, 8.0F, 10, true, 13)) : 0;
+            int reservedRightW = (!stackActionsBelow && isAlreadyFriend)
+                ? (actionBtnW + 6 + chatBtnW + 8)
+                : (!stackActionsBelow ? actionBtnW + 8 : 0);
+            int textMaxW = Math.Max(60, inner.Width - 58 - reservedRightW - 8);
 
             string stateLabel = u.IsOnline ? "Đang hoạt động" : "Ngoại tuyến";
             Color stateColor = u.IsOnline ? theme.Success : clrTextMuted;
 
-            var lblName = MakeLabel(u.Name, inner.X + 58, inner.Y + 11, 9.6F, FontStyle.Bold, clrTextMain, textMaxW);
+            var lblName = MakeLabel(u.Name, inner.X + 58, stackActionsBelow ? inner.Y + 6 : inner.Y + 11, 9.6F, FontStyle.Bold, clrTextMain, textMaxW);
             lblName.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-            var lblSub = MakeLabel($"{u.Handle} • {stateLabel}", inner.X + 58, inner.Y + 39, 8.2F, FontStyle.Regular, stateColor, textMaxW);
+            var lblSub = MakeLabel($"{u.Handle} • {stateLabel}", inner.X + 58, stackActionsBelow ? inner.Y + 29 : inner.Y + 39, 8.2F, FontStyle.Regular, stateColor, textMaxW);
             lblSub.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             row.Controls.Add(avtHost);
             row.Controls.Add(lblName);
             row.Controls.Add(lblSub);
 
+            int btnY = stackActionsBelow ? inner.Y + 54 : inner.Y + 17;
+            int btnH = stackActionsBelow ? 32 : 36;
+
             if (isAlreadyFriend)
             {
                 bool confirmRemove = false;
-                var btnRemove = MakeBtn("Xóa bạn", inner.Right - actionBtnW - 8, inner.Y + 17, actionBtnW, 36, 14, clrCardBg, clrIndigo, clrBorderLight, 1, 8.2F);
+
+                Action openPeerChat = () =>
+                {
+                    CloseFriendsDrawer();
+                    OpenChatWindow(u.UserId, u.Name);
+                };
+
+                avtHost.Cursor = Cursors.Hand;
+                lblName.Cursor = Cursors.Hand;
+                lblSub.Cursor = Cursors.Hand;
+                avtHost.Click += (s, e) => openPeerChat();
+                lblName.Click += (s, e) => openPeerChat();
+                lblSub.Click += (s, e) => openPeerChat();
+
+                Color chatFill = peerUnread > 0 ? clrPrimaryGreen : clrSoftGreenBg;
+                Color chatFore = peerUnread > 0 ? Color.White : (isDarkMode ? clrAccentSecondary : clrPrimaryGreen);
+                Color chatBorder = peerUnread > 0 ? clrPrimaryGreen : clrSoftGreenBorder;
+
+                var btnChat = MakeBtn(chatLabel, inner.Right - actionBtnW - 8 - chatBtnW - 6, btnY, chatBtnW, btnH, 13,
+                    chatFill, chatFore, chatBorder, peerUnread > 0 ? 0 : 1, 8.0F);
+                btnChat.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+                btnChat.HoverState.FillColor = clrPrimaryGreen;
+                btnChat.HoverState.ForeColor = Color.White;
+                AttachBtnIcon(btnChat, UiIcon.Chat, chatFore, 13);
+                AttachControlImageDisposal(btnChat);
+                btnChat.Click += (s, e) => openPeerChat();
+                row.Controls.Add(btnChat);
+
+                var btnRemove = MakeBtn("Xóa bạn", inner.Right - actionBtnW - 8, btnY, actionBtnW, btnH, 13, clrCardBg, clrIndigo, clrBorderLight, 1, 8.0F);
                 btnRemove.Anchor = AnchorStyles.Top | AnchorStyles.Right;
                 btnRemove.HoverState.FillColor = clrSoftRedBg;
                 btnRemove.HoverState.ForeColor = clrRedDanger;
@@ -457,6 +634,13 @@ namespace PocketLog.Client
                     }));
                 };
                 row.Controls.Add(btnRemove);
+            }
+            else if (string.Equals(u.FriendStatus, "OutgoingPending", StringComparison.OrdinalIgnoreCase))
+            {
+                var btnPending = MakeBtn("Đã gửi", inner.Right - actionBtnW - 8, inner.Y + 17, actionBtnW, 36, 14, clrInputBg, clrTextMuted, clrBorderLight, 1, 8.2F);
+                btnPending.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+                btnPending.Enabled = false;
+                row.Controls.Add(btnPending);
             }
             else
             {

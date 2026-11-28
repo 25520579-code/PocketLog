@@ -788,10 +788,14 @@ namespace PocketLog.Client
 
         private void DisconnectAndLogout()
         {
+            CloseChatWindow();
             StopWebcam();
             CloseCurrentSocket();
             DisposeCachedImages();
             InitializeDefaultBudgets();
+            incomingFriendRequests.Clear();
+            chatMessages.Clear();
+            unreadChatCount = 0;
             currentUserId = 0;
             currentUsername = "";
             currentFullName = "";

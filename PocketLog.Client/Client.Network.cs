@@ -107,6 +107,14 @@ namespace PocketLog.Client
                                 }
                                 break;
                             }
+
+                        case PacketType.CHAT_MESSAGE_PUSH:
+                            {
+                                var msg = packet.GetPayload<ChatMessageDto>();
+                                if (msg != null)
+                                    BeginInvoke(new Action(() => OnChatMessageReceived(msg)));
+                                break;
+                            }
                     }
                 }
             }
@@ -155,7 +163,8 @@ namespace PocketLog.Client
                     UserId = f.UserId,
                     Name = f.FullName,
                     Handle = f.Username,
-                    IsOnline = f.IsOnline
+                    IsOnline = f.IsOnline,
+                    FriendStatus = f.FriendStatus
                 });
             }
 
@@ -167,9 +176,20 @@ namespace PocketLog.Client
                     UserId = s.UserId,
                     Name = s.FullName,
                     Handle = s.Username,
-                    IsOnline = s.IsOnline
+                    IsOnline = s.IsOnline,
+                    FriendStatus = s.FriendStatus
                 });
             }
+
+            // Lời mời kết bạn đến
+            incomingFriendRequests.Clear();
+            foreach (var req in data.IncomingFriendRequests)
+                incomingFriendRequests.Add(req);
+
+            // Tin nhắn từ server (50 gần nhất)
+            chatMessages.Clear();
+            foreach (var msg in data.Messages)
+                chatMessages.Add(msg);
 
             DisposeCachedImages();
 
@@ -217,11 +237,14 @@ namespace PocketLog.Client
                 });
             }
 
+            RecalcUnreadCount(refreshUiOnChange: false);
             RefreshDataDrivenPanesOnSync();
             UpdateBottomTabIcons();
 
             if (pnlDrawerBackdrop.Visible)
                 RenderFriendsDrawerContent(currentFriendsSearchKeyword);
+
+            RefreshOpenChatOnSync();
         }
 
         private static readonly Color[] FriendSocialPhotoPalette =

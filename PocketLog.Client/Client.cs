@@ -40,7 +40,7 @@ namespace PocketLog.Client
             Tag, Receipt, Food, Fuel, Shirt, Home, Cart, Book,
             ChevronDown, ChevronUp, ChevronLeft,
             Moon, Sun, Eye, EyeOff,
-            Heart, HeartFilled, ArrowRight
+            Heart, HeartFilled, ArrowRight, Chat
         }
 
         private Guna2BorderlessForm borderlessForm;
@@ -113,6 +113,7 @@ namespace PocketLog.Client
             public string Name { get; set; } = "";
             public string Handle { get; set; } = "";
             public bool IsOnline { get; set; }
+            public string FriendStatus { get; set; } = "Friend"; // "Friend" | "OutgoingPending" | "IncomingPending" | "None"
         }
 
         public class LocketPost
@@ -154,9 +155,15 @@ namespace PocketLog.Client
 
         private readonly List<FriendUser> myFriends = new List<FriendUser>();
         private readonly List<FriendUser> friendSuggestions = new List<FriendUser>();
+        private readonly List<FriendRequestDto> incomingFriendRequests = new List<FriendRequestDto>();
         private readonly List<LocketPost> posts = new List<LocketPost>();
         private readonly List<TaggedDebtItem> taggedDebts = new List<TaggedDebtItem>();
         private readonly Dictionary<string, int> categoryBudgets = new Dictionary<string, int>();
+
+        // Chat state
+        private readonly List<ChatMessageDto> chatMessages = new List<ChatMessageDto>();
+        private int chatPeerId = 0;
+        private string chatPeerName = "";
 
         private int totalBudgetLimit = 3500000;
         private bool isUnpaidDropdownOpen = false;
@@ -794,6 +801,25 @@ namespace PocketLog.Client
                             new PointF(s * 0.78f, s * 0.50f),
                             new PointF(s * 0.54f, s * 0.74f)
                         });
+                        break;
+
+                    case UiIcon.Chat:
+                        using (GraphicsPath chatPath = new GraphicsPath())
+                        {
+                            float left = s * 0.14f, top = s * 0.18f, right = s * 0.86f, bottom = s * 0.70f;
+                            float d = s * 0.20f;
+                            chatPath.AddArc(left, top, d, d, 180, 90);
+                            chatPath.AddArc(right - d, top, d, d, 270, 90);
+                            chatPath.AddArc(right - d, bottom - d, d, d, 0, 90);
+                            chatPath.AddLine(s * 0.48f, bottom, s * 0.26f, s * 0.85f);
+                            chatPath.AddLine(s * 0.26f, s * 0.85f, s * 0.30f, bottom);
+                            chatPath.AddArc(left, bottom - d, d, d, 90, 90);
+                            chatPath.CloseFigure();
+                            g.DrawPath(p, chatPath);
+                        }
+                        g.FillEllipse(b, s * 0.31f, s * 0.41f, s * 0.08f, s * 0.08f);
+                        g.FillEllipse(b, s * 0.46f, s * 0.41f, s * 0.08f, s * 0.08f);
+                        g.FillEllipse(b, s * 0.61f, s * 0.41f, s * 0.08f, s * 0.08f);
                         break;
 
                     default:
@@ -1714,6 +1740,7 @@ namespace PocketLog.Client
 
         protected void ClearAllTabPanes()
         {
+            CloseChatWindow();
             StopWebcam();
             onAuthFailedUI = null;
             authDraftCapture = null;
@@ -1864,6 +1891,7 @@ namespace PocketLog.Client
 
         protected void HandleBottomTabClick(string clickedTab)
         {
+            CloseChatWindow();
             if (!IsSplitModeCapable)
             {
                 if (activeTabs.Count == 1 && activeTabs[0] == clickedTab)

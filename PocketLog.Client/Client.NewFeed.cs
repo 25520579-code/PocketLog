@@ -64,16 +64,21 @@ namespace PocketLog.Client
             int myPhotoCount = posts.Count(p => p.IsMine);
             string galText = myPhotoCount > 0 ? $"Kho ảnh ({myPhotoCount})" : "Kho ảnh";
             string frText = $"Bạn bè ({myFriends.Count})";
+            int frNotifCount = incomingFriendRequests.Count + unreadChatCount;
 
-            int frBtnW = Math.Max(114, MeasurePillBtnWidth(frText, 8.2F, 18, true, 15));
-            var btnFriendsTop = MakeBtn(frText, w - frBtnW - 4, 3, frBtnW, 36, 18, clrCardBg, clrIndigo, clrBorderLight, 1, 8.2F);
+            int frBtnW = Math.Max(114, MeasurePillBtnWidth(frText, 8.2F, 18, true, 15)) + (frNotifCount > 0 ? 18 : 0);
+            var btnFriendsTop = ConfigureStyledButton(new GradientPillButton(), frText, w - frBtnW - 4, 3, frBtnW, 36, 18, clrCardBg, clrIndigo, clrBorderLight, 1, 8.2F);
             btnFriendsTop.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnFriendsTop.HoverState.FillColor = clrSoftGreenBg;
             btnFriendsTop.HoverState.BorderColor = clrSoftGreenBorder;
+            btnFriendsTop.BadgeCount = frNotifCount;
+            btnFriendsTop.BadgeFillColor = clrRedDanger;
+            btnFriendsTop.BadgeHaloColor = clrCardBg;
             AttachBtnIcon(btnFriendsTop, UiIcon.Users, clrIndigo, 15);
             AttachControlImageDisposal(btnFriendsTop);
             AttachEdgeResizeRedirector(btnFriendsTop);
             btnFriendsTop.Click += (s, e) => OpenFriendsDrawer();
+            btnFriendsTopRef = btnFriendsTop;
 
             int galBtnW = Math.Max(104, MeasurePillBtnWidth(galText, 8.2F, 18, true, 15));
             var btnGallery = MakeBtn(galText, w - frBtnW - 4 - 6 - galBtnW, 3, galBtnW, 36, 18, clrSoftGreenBg, accentText, clrSoftGreenBorder, 1, 8.2F);

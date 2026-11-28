@@ -465,6 +465,8 @@ namespace PocketLog.Client
                 suppressAutoCameraStart = prevSuppress;
                 camDraft?.Dispose();
             }
+
+            RefreshChatOverlayTheme();
         }
     }
 }
