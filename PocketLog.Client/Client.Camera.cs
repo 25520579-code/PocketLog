@@ -723,7 +723,6 @@ namespace PocketLog.Client
             AttachBtnIcon(btnNoTag, UiIcon.Close, clrIndigo, 14);
 
             var lblCatHeader = MakeLabel("Danh mục chi tiêu", 2, 4, 10.2F, FontStyle.Bold, clrTextMain, Math.Max(100, btnNoTag.Left - 12));
-            lblCatHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             lblCatHeader.Top = Math.Max(2, (catHeader.Height - lblCatHeader.Height) / 2);
 
             void LayoutCatHeader()
@@ -735,6 +734,7 @@ namespace PocketLog.Client
 
             catHeader.Controls.Add(lblCatHeader);
             catHeader.Controls.Add(btnNoTag);
+            btnNoTag.BringToFront();
             catHeader.Resize += (s, e) => LayoutCatHeader();
             LayoutCatHeader();
             col.Controls.Add(catHeader);
@@ -837,7 +837,6 @@ namespace PocketLog.Client
                 FontStyle.Bold,
                 clrIndigo,
                 Math.Max(100, btnAddFriendQuick.Left - 8));
-            lblTagFriends.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             lblTagFriends.Top = Math.Max(1, (tagFriendsHeader.Height - lblTagFriends.Height) / 2);
 
             void LayoutTagFriendsHeader()
@@ -851,6 +850,7 @@ namespace PocketLog.Client
 
             tagFriendsHeader.Controls.Add(lblTagFriends);
             tagFriendsHeader.Controls.Add(btnAddFriendQuick);
+            btnAddFriendQuick.BringToFront();
             tagFriendsHeader.Resize += (s, e) => LayoutTagFriendsHeader();
             LayoutTagFriendsHeader();
 

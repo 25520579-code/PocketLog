@@ -257,20 +257,17 @@ namespace PocketLog.Client
             Rectangle srvInner = cardServer.InnerCardBounds;
             int discBtnW = Math.Max(144, MeasurePillBtnWidth("Dò Server LAN", 8.5F, 17));
             var btnDiscoverServer = MakeBtn("Dò Server LAN", srvInner.Right - discBtnW - 16, srvInner.Y + 14, discBtnW, 34, 17, clrSoftGreenBg, accentText, clrSoftGreenBorder, 1, 8.5F);
-            btnDiscoverServer.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnDiscoverServer.HoverState.FillColor = clrPrimaryGreen;
             btnDiscoverServer.HoverState.ForeColor = Color.White;
             btnDiscoverServer.HoverState.BorderColor = clrPrimaryGreen;
 
-            var lblSrvTitle = MakeLabel("Máy chủ kết nối", srvInner.X + 18, srvInner.Y + 17, 10F, FontStyle.Bold, accentText, Math.Max(100, btnDiscoverServer.Left - (srvInner.X + 18) - 8));
-            lblSrvTitle.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-
+            var lblSrvTitle = MakeLabel("Máy chủ kết nối", srvInner.X + 18, srvInner.Y + 17, 10F, FontStyle.Bold, accentText, Math.Max(100, btnDiscoverServer.Left - (srvInner.X + 18) - 10));
             var lblSrvSub = MakeLabel("Nhập IP/Domain hoặc bấm Dò Server LAN (UDP 8889)", srvInner.X + 18, srvInner.Y + 49, 8.4F, FontStyle.Regular, clrTextMuted, Math.Max(120, srvInner.Width - 36));
-            lblSrvSub.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             cardServer.Controls.Add(lblSrvTitle);
             cardServer.Controls.Add(lblSrvSub);
             cardServer.Controls.Add(btnDiscoverServer);
+            btnDiscoverServer.BringToFront();
 
             var gridServer = new BufferedTableLayout
             {
@@ -300,6 +297,23 @@ namespace PocketLog.Client
             gridServer.Controls.Add(txtServerIp, 0, 0);
             gridServer.Controls.Add(txtServerPort, 1, 0);
             cardServer.Controls.Add(gridServer);
+
+            void LayoutServerCard()
+            {
+                if (cardServer.IsDisposed || btnDiscoverServer.IsDisposed || lblSrvTitle.IsDisposed) return;
+                Rectangle inner = cardServer.InnerCardBounds;
+                int btnW = Math.Clamp(discBtnW, 120, Math.Max(120, inner.Width - 130));
+                int btnLeft = Math.Max(inner.X + 100, inner.Right - btnW - 16);
+                btnDiscoverServer.SetBounds(btnLeft, inner.Y + 14, btnW, 34);
+                int titleMaxW = Math.Max(80, btnDiscoverServer.Left - (inner.X + 18) - 10);
+                int prefW = TextRenderer.MeasureText(lblSrvTitle.Text, lblSrvTitle.Font, new Size(titleMaxW, 40), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + 6;
+                lblSrvTitle.SetBounds(inner.X + 18, inner.Y + 17, Math.Min(titleMaxW, prefW), lblSrvTitle.Height);
+                lblSrvSub.SetBounds(inner.X + 18, inner.Y + 49, Math.Max(120, inner.Width - 36), lblSrvSub.Height);
+                gridServer.SetBounds(inner.X + 16, inner.Y + 78, Math.Max(120, inner.Width - 32), 44);
+            }
+
+            cardServer.Resize += (s, e) => LayoutServerCard();
+            LayoutServerCard();
             col.Controls.Add(cardServer);
             y += 150;
 

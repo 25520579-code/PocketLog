@@ -388,6 +388,8 @@ namespace PocketLog.Client
 
             refreshList(keyword);
             pnlFriendsDrawer.Controls.AddRange(new Control[] { txtSearch, btnAddNew, listScroll });
+            btnClose.BringToFront();
+            btnAddNew.BringToFront();
             pnlDrawerBackdrop?.Invalidate();
         }
 
@@ -679,6 +681,20 @@ namespace PocketLog.Client
                 };
                 row.Controls.Add(btnQuickAdd);
             }
+
+            foreach (Control ctrl in row.Controls)
+            {
+                if (ctrl is Guna2Button b) b.BringToFront();
+            }
+
+            row.Resize += (s, e) =>
+            {
+                if (row.IsDisposed) return;
+                Rectangle r = row.InnerCardBounds;
+                int maxW = Math.Max(60, r.Width - 58 - reservedRightW - 8);
+                if (!lblName.IsDisposed) lblName.Width = maxW;
+                if (!lblSub.IsDisposed) lblSub.Width = maxW;
+            };
 
             return row;
         }

@@ -94,7 +94,6 @@ namespace PocketLog.Client
             SetControlFont(lblTitle, FontBold(12.2F));
             lblTitle.Height = TextRenderer.MeasureText("Ág", lblTitle.Font).Height + 4;
             lblTitle.Top = Math.Max(2, (42 - lblTitle.Height) / 2);
-            lblTitle.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             void LayoutTopBar()
             {
@@ -109,6 +108,8 @@ namespace PocketLog.Client
             topBar.Controls.Add(lblTitle);
             topBar.Controls.Add(btnGallery);
             topBar.Controls.Add(btnFriendsTop);
+            btnGallery.BringToFront();
+            btnFriendsTop.BringToFront();
             topBar.Resize += (s, e) => LayoutTopBar();
             LayoutTopBar();
             col.Controls.Add(topBar);
