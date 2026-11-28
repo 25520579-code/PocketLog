@@ -115,6 +115,20 @@ CREATE TABLE IF NOT EXISTS UserCategoryBudgets (
     Category TEXT NOT NULL,
     BudgetLimit INTEGER NOT NULL,
     PRIMARY KEY (UserID, Category)
+);
+CREATE TABLE IF NOT EXISTS PostLikes (
+    PostID INTEGER NOT NULL REFERENCES ExpensePosts(PostID),
+    UserID INTEGER NOT NULL REFERENCES Users(UserID),
+    CreatedAt TEXT NOT NULL,
+    PRIMARY KEY (PostID, UserID)
+);
+CREATE TABLE IF NOT EXISTS DirectMessages (
+    MessageID INTEGER PRIMARY KEY AUTOINCREMENT,
+    SenderID INTEGER NOT NULL REFERENCES Users(UserID),
+    ReceiverID INTEGER NOT NULL REFERENCES Users(UserID),
+    Content TEXT NOT NULL,
+    IsRead INTEGER DEFAULT 0,
+    CreatedAt TEXT NOT NULL
 );";
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = schemaSql;
@@ -250,17 +264,31 @@ CREATE TABLE IF NOT EXISTS UserCategoryBudgets (
             }
 
             var friendIds = new HashSet<int>();
+            var outgoingPendingIds = new HashSet<int>();
+            var incomingPendingDates = new Dictionary<int, string>();
             using (var cmdF = conn.CreateCommand())
             {
-                cmdF.CommandText = @"SELECT RequesterID, AddresseeID FROM Friendships
-                                     WHERE (RequesterID = @uid OR AddresseeID = @uid) AND Status = 'Accepted'";
+                cmdF.CommandText = @"SELECT RequesterID, AddresseeID, Status, IFNULL(CreatedAt, '') FROM Friendships
+                                     WHERE RequesterID = @uid OR AddresseeID = @uid";
                 cmdF.Parameters.AddWithValue("@uid", userId);
                 using var r = cmdF.ExecuteReader();
                 while (r.Read())
                 {
                     int reqId = r.GetInt32(0);
                     int addId = r.GetInt32(1);
-                    friendIds.Add(reqId == userId ? addId : reqId);
+                    string status = r.IsDBNull(2) ? "Accepted" : r.GetString(2);
+                    string created = r.IsDBNull(3) ? "" : r.GetString(3);
+                    if (string.Equals(status, "Accepted", StringComparison.OrdinalIgnoreCase))
+                    {
+                        friendIds.Add(reqId == userId ? addId : reqId);
+                    }
+                    else if (string.Equals(status, "Pending", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (reqId == userId)
+                            outgoingPendingIds.Add(addId);
+                        else
+                            incomingPendingDates[reqId] = ParseStoredDate(created).ToString("HH:mm dd/MM");
+                    }
                 }
             }
 
@@ -274,15 +302,42 @@ CREATE TABLE IF NOT EXISTS UserCategoryBudgets (
                     int uid = r.GetInt32(0);
                     string uname = r.GetString(1);
                     string fname = r.GetString(2).Replace(" (Bạn)", "").Trim();
+                    bool isOnline = onlineUserIds.Contains(uid);
+                    string status = friendIds.Contains(uid)
+                        ? "Friend"
+                        : outgoingPendingIds.Contains(uid)
+                            ? "OutgoingPending"
+                            : incomingPendingDates.ContainsKey(uid)
+                                ? "IncomingPending"
+                                : "None";
+
                     var dto = new FriendDto
                     {
                         UserId = uid,
                         Username = "@" + uname,
                         FullName = fname,
-                        IsOnline = onlineUserIds.Contains(uid)
+                        IsOnline = isOnline,
+                        FriendStatus = status
                     };
-                    if (friendIds.Contains(uid)) res.MyFriends.Add(dto);
-                    else res.SuggestedUsers.Add(dto);
+                    if (friendIds.Contains(uid))
+                    {
+                        res.MyFriends.Add(dto);
+                    }
+                    else
+                    {
+                        res.SuggestedUsers.Add(dto);
+                        if (incomingPendingDates.TryGetValue(uid, out string? reqTime))
+                        {
+                            res.IncomingFriendRequests.Add(new FriendRequestDto
+                            {
+                                RequesterId = uid,
+                                Username = "@" + uname,
+                                FullName = fname,
+                                IsOnline = isOnline,
+                                CreatedAt = reqTime
+                            });
+                        }
+                    }
                 }
             }
 
@@ -310,6 +365,7 @@ CREATE TABLE IF NOT EXISTS UserCategoryBudgets (
                         PostId = postId,
                         AuthorId = authorId,
                         AuthorName = authorName,
+                        IsAuthorOnline = onlineUserIds.Contains(authorId),
                         ImageBase64 = ServerCommon.ReadImageFileAsBase64(storageFolder, imgPath),
                         CaptionInside = r.IsDBNull(4) ? "" : r.GetString(4),
                         HasTag = !r.IsDBNull(5) && r.GetInt32(5) != 0,
@@ -323,15 +379,35 @@ CREATE TABLE IF NOT EXISTS UserCategoryBudgets (
 
             foreach (var post in res.Posts)
             {
-                using var cmdT = conn.CreateCommand();
-                cmdT.CommandText = @"SELECT u.FullName FROM SplitBills s
-                                     INNER JOIN Users u ON s.DebtorID = u.UserID
-                                     WHERE s.PostID = @pid";
-                cmdT.Parameters.AddWithValue("@pid", post.PostId);
-                using var r = cmdT.ExecuteReader();
-                while (r.Read())
+                using (var cmdT = conn.CreateCommand())
                 {
-                    post.TaggedFriends.Add(r.GetString(0).Replace(" (Bạn)", "").Trim());
+                    cmdT.CommandText = @"SELECT u.FullName FROM SplitBills s
+                                         INNER JOIN Users u ON s.DebtorID = u.UserID
+                                         WHERE s.PostID = @pid";
+                    cmdT.Parameters.AddWithValue("@pid", post.PostId);
+                    using var r = cmdT.ExecuteReader();
+                    while (r.Read())
+                    {
+                        post.TaggedFriends.Add(r.GetString(0).Replace(" (Bạn)", "").Trim());
+                    }
+                }
+
+                using (var cmdL = conn.CreateCommand())
+                {
+                    cmdL.CommandText = @"SELECT l.UserID, u.FullName FROM PostLikes l
+                                         INNER JOIN Users u ON l.UserID = u.UserID
+                                         WHERE l.PostID = @pid
+                                         ORDER BY l.CreatedAt ASC";
+                    cmdL.Parameters.AddWithValue("@pid", post.PostId);
+                    using var r = cmdL.ExecuteReader();
+                    while (r.Read())
+                    {
+                        int likerId = r.GetInt32(0);
+                        string likerName = r.GetString(1).Replace(" (Bạn)", "").Trim();
+                        post.LikedByNames.Add(likerName);
+                        if (likerId == userId) post.IsLikedByMe = true;
+                    }
+                    post.LikeCount = post.LikedByNames.Count;
                 }
             }
 
@@ -379,6 +455,33 @@ CREATE TABLE IF NOT EXISTS UserCategoryBudgets (
                     });
                 }
             }
+
+            using (var cmdM = conn.CreateCommand())
+            {
+                cmdM.CommandText = @"SELECT m.MessageID, m.SenderID, u.FullName, m.ReceiverID, m.Content, m.IsRead, m.CreatedAt
+                                     FROM DirectMessages m
+                                     INNER JOIN Users u ON m.SenderID = u.UserID
+                                     WHERE m.SenderID = @uid OR m.ReceiverID = @uid
+                                     ORDER BY m.MessageID DESC
+                                     LIMIT 250";
+                cmdM.Parameters.AddWithValue("@uid", userId);
+                using var r = cmdM.ExecuteReader();
+                while (r.Read())
+                {
+                    DateTime created = ParseStoredDate(r.IsDBNull(6) ? null : r.GetString(6));
+                    res.Messages.Add(new ChatMessageDto
+                    {
+                        MessageId = r.GetInt32(0),
+                        SenderId = r.GetInt32(1),
+                        SenderName = r.GetString(2).Replace(" (Bạn)", "").Trim(),
+                        ReceiverId = r.GetInt32(3),
+                        Content = r.IsDBNull(4) ? "" : r.GetString(4),
+                        IsRead = !r.IsDBNull(5) && r.GetInt32(5) != 0,
+                        CreatedAt = created.ToString("HH:mm dd/MM")
+                    });
+                }
+            }
+            res.Messages.Reverse();
 
             return res;
         }
@@ -460,26 +563,169 @@ CREATE TABLE IF NOT EXISTS UserCategoryBudgets (
                 if (targetId.Value == req.RequesterId)
                     return new AddFriendResponseDto { Success = false, Message = "Bạn không thể tự kết bạn với chính mình!" };
 
+                int? existingSender = null;
+                string? existingStatus = null;
                 using (var chk = conn.CreateCommand())
                 {
-                    chk.CommandText = @"SELECT COUNT(1) FROM Friendships
-                                        WHERE (RequesterID = @r AND AddresseeID = @a) OR (RequesterID = @a AND AddresseeID = @r)";
+                    chk.CommandText = @"SELECT RequesterID, Status FROM Friendships
+                                        WHERE (RequesterID = @r AND AddresseeID = @a) OR (RequesterID = @a AND AddresseeID = @r)
+                                        LIMIT 1";
                     chk.Parameters.AddWithValue("@r", req.RequesterId);
                     chk.Parameters.AddWithValue("@a", targetId.Value);
-                    if (Convert.ToInt32(chk.ExecuteScalar()) > 0)
+                    using var r = chk.ExecuteReader();
+                    if (r.Read())
+                    {
+                        existingSender = r.GetInt32(0);
+                        existingStatus = r.IsDBNull(1) ? "Accepted" : r.GetString(1);
+                    }
+                }
+
+                if (existingSender.HasValue)
+                {
+                    if (string.Equals(existingStatus, "Accepted", StringComparison.OrdinalIgnoreCase))
                         return new AddFriendResponseDto { Success = false, Message = $"Bạn đã kết nối bạn bè với '{kw}' trước đó rồi!" };
+
+                    if (existingSender.Value == targetId.Value)
+                    {
+                        using var acc = conn.CreateCommand();
+                        acc.CommandText = @"UPDATE Friendships SET Status = 'Accepted'
+                                            WHERE RequesterID = @t AND AddresseeID = @r";
+                        acc.Parameters.AddWithValue("@t", targetId.Value);
+                        acc.Parameters.AddWithValue("@r", req.RequesterId);
+                        acc.ExecuteNonQuery();
+                        return new AddFriendResponseDto { Success = true, Message = $"✓ Bạn và '{kw}' đã trở thành bạn bè!" };
+                    }
+
+                    return new AddFriendResponseDto { Success = false, Message = $"Bạn đã gửi lời mời kết bạn tới '{kw}' rồi, đang chờ xác nhận!" };
                 }
 
                 using (var ins = conn.CreateCommand())
                 {
-                    ins.CommandText = "INSERT INTO Friendships (RequesterID, AddresseeID, Status, CreatedAt) VALUES (@r, @a, 'Accepted', @now)";
+                    ins.CommandText = "INSERT INTO Friendships (RequesterID, AddresseeID, Status, CreatedAt) VALUES (@r, @a, 'Pending', @now)";
                     ins.Parameters.AddWithValue("@r", req.RequesterId);
                     ins.Parameters.AddWithValue("@a", targetId.Value);
                     ins.Parameters.AddWithValue("@now", ServerCommon.NowVn().ToString("yyyy-MM-dd HH:mm:ss"));
                     ins.ExecuteNonQuery();
                 }
 
-                return new AddFriendResponseDto { Success = true, Message = $"✓ Đã kết bạn thành công với '{kw}'!" };
+                return new AddFriendResponseDto { Success = true, Message = $"✓ Đã gửi lời mời kết bạn tới '{kw}'!" };
+            }
+        }
+
+        public AddFriendResponseDto RespondFriendRequest(RespondFriendRequestDto? req)
+        {
+            if (req == null || req.RequesterId <= 0 || req.AddresseeId <= 0)
+                return new AddFriendResponseDto { Success = false, Message = "Yêu cầu không hợp lệ!" };
+
+            lock (writeLock)
+            {
+                using var conn = OpenConnection();
+                using var cmd = conn.CreateCommand();
+                if (req.Accept)
+                {
+                    cmd.CommandText = @"UPDATE Friendships SET Status = 'Accepted'
+                                        WHERE RequesterID = @r AND AddresseeID = @a AND Status = 'Pending'";
+                    cmd.Parameters.AddWithValue("@r", req.RequesterId);
+                    cmd.Parameters.AddWithValue("@a", req.AddresseeId);
+                    return cmd.ExecuteNonQuery() > 0
+                        ? new AddFriendResponseDto { Success = true, Message = "✓ Đã chấp nhận lời mời kết bạn!" }
+                        : new AddFriendResponseDto { Success = false, Message = "Lời mời kết bạn không còn tồn tại." };
+                }
+                else
+                {
+                    cmd.CommandText = @"DELETE FROM Friendships
+                                        WHERE RequesterID = @r AND AddresseeID = @a AND Status = 'Pending'";
+                    cmd.Parameters.AddWithValue("@r", req.RequesterId);
+                    cmd.Parameters.AddWithValue("@a", req.AddresseeId);
+                    return cmd.ExecuteNonQuery() > 0
+                        ? new AddFriendResponseDto { Success = true, Message = "Đã từ chối lời mời kết bạn." }
+                        : new AddFriendResponseDto { Success = false, Message = "Lời mời kết bạn không còn tồn tại." };
+                }
+            }
+        }
+
+        public bool TogglePostLike(ToggleLikeRequestDto? req)
+        {
+            if (req == null || req.PostId <= 0 || req.UserId <= 0) return false;
+            lock (writeLock)
+            {
+                using var conn = OpenConnection();
+                using var del = conn.CreateCommand();
+                del.CommandText = "DELETE FROM PostLikes WHERE PostID = @pid AND UserID = @uid";
+                del.Parameters.AddWithValue("@pid", req.PostId);
+                del.Parameters.AddWithValue("@uid", req.UserId);
+                if (del.ExecuteNonQuery() > 0) return false;
+
+                using var chk = conn.CreateCommand();
+                chk.CommandText = "SELECT COUNT(1) FROM ExpensePosts WHERE PostID = @pid";
+                chk.Parameters.AddWithValue("@pid", req.PostId);
+                if (Convert.ToInt32(chk.ExecuteScalar()) == 0) return false;
+
+                using var ins = conn.CreateCommand();
+                ins.CommandText = "INSERT INTO PostLikes (PostID, UserID, CreatedAt) VALUES (@pid, @uid, @now)";
+                ins.Parameters.AddWithValue("@pid", req.PostId);
+                ins.Parameters.AddWithValue("@uid", req.UserId);
+                ins.Parameters.AddWithValue("@now", ServerCommon.NowVn().ToString("yyyy-MM-dd HH:mm:ss"));
+                ins.ExecuteNonQuery();
+                return true;
+            }
+        }
+
+        public ChatMessageDto? SaveChatMessage(SendChatRequestDto? req)
+        {
+            string text = (req?.Content ?? "").Trim();
+            if (req == null || req.SenderId <= 0 || req.ReceiverId <= 0 || req.SenderId == req.ReceiverId || string.IsNullOrEmpty(text))
+                return null;
+            if (text.Length > 2000) text = text[..2000];
+
+            DateTime now = ServerCommon.NowVn();
+            lock (writeLock)
+            {
+                using var conn = OpenConnection();
+                string senderName = "Bạn bè";
+                using (var ucmd = conn.CreateCommand())
+                {
+                    ucmd.CommandText = "SELECT FullName FROM Users WHERE UserID = @uid";
+                    ucmd.Parameters.AddWithValue("@uid", req.SenderId);
+                    object? v = ucmd.ExecuteScalar();
+                    if (v != null && v != DBNull.Value)
+                        senderName = v.ToString()!.Replace(" (Bạn)", "").Trim();
+                }
+
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = @"INSERT INTO DirectMessages (SenderID, ReceiverID, Content, IsRead, CreatedAt)
+                                    VALUES (@sid, @rid, @content, 0, @now);
+                                    SELECT last_insert_rowid();";
+                cmd.Parameters.AddWithValue("@sid", req.SenderId);
+                cmd.Parameters.AddWithValue("@rid", req.ReceiverId);
+                cmd.Parameters.AddWithValue("@content", text);
+                cmd.Parameters.AddWithValue("@now", now.ToString("yyyy-MM-dd HH:mm:ss"));
+                int msgId = Convert.ToInt32(cmd.ExecuteScalar());
+
+                return new ChatMessageDto
+                {
+                    MessageId = msgId,
+                    SenderId = req.SenderId,
+                    SenderName = senderName,
+                    ReceiverId = req.ReceiverId,
+                    Content = text,
+                    IsRead = false,
+                    CreatedAt = now.ToString("HH:mm dd/MM")
+                };
+            }
+        }
+
+        public void MarkChatRead(MarkChatReadRequestDto? req)
+        {
+            if (req == null || req.UserId <= 0 || req.PeerId <= 0) return;
+            lock (writeLock)
+            {
+                using var conn = OpenConnection();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "UPDATE DirectMessages SET IsRead = 1 WHERE SenderID = @peer AND ReceiverID = @uid AND IsRead = 0";
+                cmd.Parameters.AddWithValue("@peer", req.PeerId);
+                cmd.Parameters.AddWithValue("@uid", req.UserId);
+                cmd.ExecuteNonQuery();
             }
         }
 

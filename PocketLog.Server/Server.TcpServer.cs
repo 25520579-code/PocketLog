@@ -193,6 +193,17 @@ namespace PocketLog.Server
             }
         }
 
+        private async Task SendToUsersSafeAsync(TcpPacket packet, params int[] userIds)
+        {
+            if (userIds == null || userIds.Length == 0) return;
+            var targets = new HashSet<int>(userIds);
+            var tasks = connectedClients
+                .Where(kv => kv.Value > 0 && targets.Contains(kv.Value))
+                .Select(kv => SendToClientSafeAsync(kv.Key, packet))
+                .ToList();
+            if (tasks.Count > 0) await Task.WhenAll(tasks);
+        }
+
         private async Task BroadcastRefreshToAllClientsAsync()
         {
             var refreshPacket = TcpPacket.Create(PacketType.REFRESH_BROADCAST, "SYNC");

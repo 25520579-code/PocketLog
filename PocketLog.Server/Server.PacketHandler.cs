@@ -149,6 +149,55 @@ namespace PocketLog.Server
                         await SendToClientSafeAsync(client, TcpPacket.Create(PacketType.SYNC_RES, syncData));
                         break;
                     }
+
+                case PacketType.RESPOND_FRIEND_REQ:
+                    {
+                        var req = packet.GetPayload<RespondFriendRequestDto>();
+                        if (req == null) break;
+                        req.AddresseeId = connectedClients[client];
+                        var res = RespondFriendRequestInSql(req);
+                        await SendToClientSafeAsync(client, TcpPacket.Create(PacketType.ADD_FRIEND_RES, res));
+                        if (res.Success)
+                        {
+                            Log($"🤝 User#{req.AddresseeId} {(req.Accept ? "chấp nhận" : "từ chối")} lời mời của User#{req.RequesterId}");
+                            await BroadcastRefreshToAllClientsAsync();
+                        }
+                        break;
+                    }
+
+                case PacketType.TOGGLE_LIKE_REQ:
+                    {
+                        var req = packet.GetPayload<ToggleLikeRequestDto>();
+                        if (req == null) break;
+                        req.UserId = connectedClients[client];
+                        bool liked = TogglePostLikeInSql(req);
+                        Log($"❤️ User#{req.UserId} {(liked ? "thích" : "bỏ thích")} bài #{req.PostId}");
+                        await BroadcastRefreshToAllClientsAsync();
+                        break;
+                    }
+
+                case PacketType.SEND_CHAT_REQ:
+                    {
+                        var req = packet.GetPayload<SendChatRequestDto>();
+                        if (req == null) break;
+                        req.SenderId = connectedClients[client];
+                        var msg = SaveChatMessageToSql(req);
+                        if (msg != null)
+                        {
+                            Log($"💬 Chat User#{msg.SenderId} -> User#{msg.ReceiverId}");
+                            await SendToUsersSafeAsync(TcpPacket.Create(PacketType.CHAT_MESSAGE_PUSH, msg), msg.SenderId, msg.ReceiverId);
+                        }
+                        break;
+                    }
+
+                case PacketType.MARK_CHAT_READ_REQ:
+                    {
+                        var req = packet.GetPayload<MarkChatReadRequestDto>();
+                        if (req == null) break;
+                        req.UserId = connectedClients[client];
+                        MarkChatReadInSql(req);
+                        break;
+                    }
             }
         }
     }

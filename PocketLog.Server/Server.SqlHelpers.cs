@@ -178,10 +178,12 @@ namespace PocketLog.Server
                     }
                 }
 
-                // 2. Lấy danh sách ID những người đã kết bạn
+                // 2. Lấy danh sách ID bạn bè & lời mời kết bạn
                 var friendIds = new HashSet<int>();
-                string friendSql = @"SELECT RequesterID, AddresseeID FROM Friendships
-                                     WHERE (RequesterID = @uid OR AddresseeID = @uid) AND Status = 'Accepted'";
+                var outgoingPendingIds = new HashSet<int>();
+                var incomingPendingDates = new Dictionary<int, string>();
+                string friendSql = @"SELECT RequesterID, AddresseeID, Status, CreatedAt FROM Friendships
+                                     WHERE RequesterID = @uid OR AddresseeID = @uid";
                 using (SqlCommand cmdF = new SqlCommand(friendSql, conn))
                 {
                     cmdF.Parameters.AddWithValue("@uid", userId);
@@ -191,7 +193,19 @@ namespace PocketLog.Server
                         {
                             int reqId = r.GetInt32(0);
                             int addId = r.GetInt32(1);
-                            friendIds.Add(reqId == userId ? addId : reqId);
+                            string status = r["Status"]?.ToString() ?? "Accepted";
+                            DateTime created = r["CreatedAt"] != DBNull.Value ? Convert.ToDateTime(r["CreatedAt"]) : DateTime.Now;
+                            if (string.Equals(status, "Accepted", StringComparison.OrdinalIgnoreCase))
+                            {
+                                friendIds.Add(reqId == userId ? addId : reqId);
+                            }
+                            else if (string.Equals(status, "Pending", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (reqId == userId)
+                                    outgoingPendingIds.Add(addId);
+                                else
+                                    incomingPendingDates[reqId] = created.ToString("HH:mm dd/MM");
+                            }
                         }
                     }
                 }
@@ -208,19 +222,43 @@ namespace PocketLog.Server
                             int uid = r.GetInt32(0);
                             string uname = r["Username"]?.ToString() ?? "";
                             string fname = (r["FullName"]?.ToString() ?? uname).Replace(" (Bạn)", "").Trim();
+                            bool isOnline = onlineUserIds.Contains(uid);
+                            string status = friendIds.Contains(uid)
+                                ? "Friend"
+                                : outgoingPendingIds.Contains(uid)
+                                    ? "OutgoingPending"
+                                    : incomingPendingDates.ContainsKey(uid)
+                                        ? "IncomingPending"
+                                        : "None";
 
                             var dto = new FriendDto
                             {
                                 UserId = uid,
                                 Username = "@" + uname,
                                 FullName = fname,
-                                IsOnline = onlineUserIds.Contains(uid)
+                                IsOnline = isOnline,
+                                FriendStatus = status
                             };
 
                             if (friendIds.Contains(uid))
+                            {
                                 res.MyFriends.Add(dto);
+                            }
                             else
+                            {
                                 res.SuggestedUsers.Add(dto);
+                                if (incomingPendingDates.TryGetValue(uid, out string? reqTime))
+                                {
+                                    res.IncomingFriendRequests.Add(new FriendRequestDto
+                                    {
+                                        RequesterId = uid,
+                                        Username = "@" + uname,
+                                        FullName = fname,
+                                        IsOnline = isOnline,
+                                        CreatedAt = reqTime
+                                    });
+                                }
+                            }
                         }
                     }
                 }
@@ -251,6 +289,7 @@ namespace PocketLog.Server
                             PostId = postId,
                             AuthorId = authorId,
                             AuthorName = authorName,
+                            IsAuthorOnline = onlineUserIds.Contains(authorId),
                             ImageBase64 = ReadImageFileAsBase64(imgPath),
                             CaptionInside = r["Caption"]?.ToString() ?? "",
                             HasTag = r["IsExpenseTracked"] != DBNull.Value && Convert.ToBoolean(r["IsExpenseTracked"]),
@@ -277,6 +316,26 @@ namespace PocketLog.Server
                                 string taggedName = r.GetString(0).Replace(" (Bạn)", "").Trim();
                                 post.TaggedFriends.Add(taggedName);
                             }
+                        }
+                    }
+
+                    string likeSql = @"SELECT l.UserID, u.FullName FROM PostLikes l
+                                       INNER JOIN Users u ON l.UserID = u.UserID
+                                       WHERE l.PostID = @pid
+                                       ORDER BY l.CreatedAt ASC";
+                    using (SqlCommand cmdL = new SqlCommand(likeSql, conn))
+                    {
+                        cmdL.Parameters.AddWithValue("@pid", post.PostId);
+                        using (SqlDataReader r = cmdL.ExecuteReader())
+                        {
+                            while (r.Read())
+                            {
+                                int likerId = r.GetInt32(0);
+                                string likerName = r.GetString(1).Replace(" (Bạn)", "").Trim();
+                                post.LikedByNames.Add(likerName);
+                                if (likerId == userId) post.IsLikedByMe = true;
+                            }
+                            post.LikeCount = post.LikedByNames.Count;
                         }
                     }
                 }
@@ -327,6 +386,35 @@ namespace PocketLog.Server
                         }
                     }
                 }
+
+                // 6. Lấy 250 tin nhắn trực tiếp gần nhất liên quan đến user
+                string chatSql = @"SELECT TOP 250 m.MessageID, m.SenderID, u.FullName, m.ReceiverID, m.Content, m.IsRead, m.CreatedAt
+                                   FROM DirectMessages m
+                                   INNER JOIN Users u ON m.SenderID = u.UserID
+                                   WHERE m.SenderID = @uid OR m.ReceiverID = @uid
+                                   ORDER BY m.MessageID DESC";
+                using (SqlCommand cmdM = new SqlCommand(chatSql, conn))
+                {
+                    cmdM.Parameters.AddWithValue("@uid", userId);
+                    using (SqlDataReader r = cmdM.ExecuteReader())
+                    {
+                        while (r.Read())
+                        {
+                            DateTime created = r["CreatedAt"] != DBNull.Value ? Convert.ToDateTime(r["CreatedAt"]) : DateTime.Now;
+                            res.Messages.Add(new ChatMessageDto
+                            {
+                                MessageId = r.GetInt32(0),
+                                SenderId = r.GetInt32(1),
+                                SenderName = (r["FullName"]?.ToString() ?? "Bạn bè").Replace(" (Bạn)", "").Trim(),
+                                ReceiverId = r.GetInt32(3),
+                                Content = r["Content"]?.ToString() ?? "",
+                                IsRead = r["IsRead"] != DBNull.Value && Convert.ToBoolean(r["IsRead"]),
+                                CreatedAt = created.ToString("HH:mm dd/MM")
+                            });
+                        }
+                    }
+                }
+                res.Messages.Reverse();
             }
 
             return res;
@@ -423,23 +511,42 @@ namespace PocketLog.Server
                     };
                 }
 
-                string existsSql = @"SELECT COUNT(1) FROM Friendships 
+                int? existingSender = null;
+                string? existingStatus = null;
+                string existsSql = @"SELECT TOP 1 RequesterID, Status FROM Friendships
                                      WHERE (RequesterID = @r AND AddresseeID = @a) OR (RequesterID = @a AND AddresseeID = @r)";
                 using (SqlCommand chk = new SqlCommand(existsSql, conn))
                 {
                     chk.Parameters.AddWithValue("@r", req.RequesterId);
                     chk.Parameters.AddWithValue("@a", targetId.Value);
-                    if (Convert.ToInt32(chk.ExecuteScalar()) > 0)
+                    using (SqlDataReader r = chk.ExecuteReader())
                     {
-                        return new AddFriendResponseDto
+                        if (r.Read())
                         {
-                            Success = false,
-                            Message = $"Bạn đã kết nối bạn bè với '{kw}' trước đó rồi!"
-                        };
+                            existingSender = r.GetInt32(0);
+                            existingStatus = r["Status"]?.ToString() ?? "Accepted";
+                        }
                     }
                 }
 
-                string insertSql = "INSERT INTO Friendships (RequesterID, AddresseeID, Status) VALUES (@r, @a, 'Accepted')";
+                if (existingSender.HasValue)
+                {
+                    if (string.Equals(existingStatus, "Accepted", StringComparison.OrdinalIgnoreCase))
+                        return new AddFriendResponseDto { Success = false, Message = $"Bạn đã kết nối bạn bè với '{kw}' trước đó rồi!" };
+
+                    if (existingSender.Value == targetId.Value)
+                    {
+                        using var acc = new SqlCommand("UPDATE Friendships SET Status = 'Accepted' WHERE RequesterID = @t AND AddresseeID = @r", conn);
+                        acc.Parameters.AddWithValue("@t", targetId.Value);
+                        acc.Parameters.AddWithValue("@r", req.RequesterId);
+                        acc.ExecuteNonQuery();
+                        return new AddFriendResponseDto { Success = true, Message = $"✓ Bạn và '{kw}' đã trở thành bạn bè!" };
+                    }
+
+                    return new AddFriendResponseDto { Success = false, Message = $"Bạn đã gửi lời mời kết bạn tới '{kw}' rồi, đang chờ xác nhận!" };
+                }
+
+                string insertSql = "INSERT INTO Friendships (RequesterID, AddresseeID, Status, CreatedAt) VALUES (@r, @a, 'Pending', GETDATE())";
                 using (SqlCommand cmd = new SqlCommand(insertSql, conn))
                 {
                     cmd.Parameters.AddWithValue("@r", req.RequesterId);
@@ -450,9 +557,98 @@ namespace PocketLog.Server
                 return new AddFriendResponseDto
                 {
                     Success = true,
-                    Message = $"✓ Đã kết bạn thành công với '{kw}'!"
+                    Message = $"✓ Đã gửi lời mời kết bạn tới '{kw}'!"
                 };
             }
+        }
+
+        private AddFriendResponseDto RespondFriendRequestInSql(RespondFriendRequestDto? req)
+        {
+            if (req == null || req.RequesterId <= 0 || req.AddresseeId <= 0)
+                return new AddFriendResponseDto { Success = false, Message = "Yêu cầu không hợp lệ!" };
+
+            using SqlConnection conn = new SqlConnection(dbConnStr);
+            conn.Open();
+            string sql = req.Accept
+                ? "UPDATE Friendships SET Status = 'Accepted' WHERE RequesterID = @r AND AddresseeID = @a AND Status = 'Pending'"
+                : "DELETE FROM Friendships WHERE RequesterID = @r AND AddresseeID = @a AND Status = 'Pending'";
+            using SqlCommand cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@r", req.RequesterId);
+            cmd.Parameters.AddWithValue("@a", req.AddresseeId);
+            int affected = cmd.ExecuteNonQuery();
+            return req.Accept
+                ? new AddFriendResponseDto { Success = affected > 0, Message = affected > 0 ? "✓ Đã chấp nhận lời mời kết bạn!" : "Lời mời không còn tồn tại." }
+                : new AddFriendResponseDto { Success = affected > 0, Message = affected > 0 ? "Đã từ chối lời mời kết bạn." : "Lời mời không còn tồn tại." };
+        }
+
+        private bool TogglePostLikeInSql(ToggleLikeRequestDto? req)
+        {
+            if (req == null || req.PostId <= 0 || req.UserId <= 0) return false;
+            using SqlConnection conn = new SqlConnection(dbConnStr);
+            conn.Open();
+            using (var del = new SqlCommand("DELETE FROM PostLikes WHERE PostID = @pid AND UserID = @uid", conn))
+            {
+                del.Parameters.AddWithValue("@pid", req.PostId);
+                del.Parameters.AddWithValue("@uid", req.UserId);
+                if (del.ExecuteNonQuery() > 0) return false;
+            }
+            using (var ins = new SqlCommand("INSERT INTO PostLikes (PostID, UserID, CreatedAt) VALUES (@pid, @uid, GETDATE())", conn))
+            {
+                ins.Parameters.AddWithValue("@pid", req.PostId);
+                ins.Parameters.AddWithValue("@uid", req.UserId);
+                ins.ExecuteNonQuery();
+                return true;
+            }
+        }
+
+        private ChatMessageDto? SaveChatMessageToSql(SendChatRequestDto? req)
+        {
+            string text = (req?.Content ?? "").Trim();
+            if (req == null || req.SenderId <= 0 || req.ReceiverId <= 0 || req.SenderId == req.ReceiverId || string.IsNullOrEmpty(text))
+                return null;
+            if (text.Length > 2000) text = text[..2000];
+
+            using SqlConnection conn = new SqlConnection(dbConnStr);
+            conn.Open();
+            string senderName = "Bạn bè";
+            using (var ucmd = new SqlCommand("SELECT FullName FROM Users WHERE UserID = @uid", conn))
+            {
+                ucmd.Parameters.AddWithValue("@uid", req.SenderId);
+                object? v = ucmd.ExecuteScalar();
+                if (v != null && v != DBNull.Value) senderName = v.ToString()!.Replace(" (Bạn)", "").Trim();
+            }
+            using var cmd = new SqlCommand(@"INSERT INTO DirectMessages (SenderID, ReceiverID, Content, IsRead, CreatedAt)
+                                             OUTPUT INSERTED.MessageID, INSERTED.CreatedAt
+                                             VALUES (@sid, @rid, @c, 0, GETDATE())", conn);
+            cmd.Parameters.AddWithValue("@sid", req.SenderId);
+            cmd.Parameters.AddWithValue("@rid", req.ReceiverId);
+            cmd.Parameters.AddWithValue("@c", text);
+            using var r = cmd.ExecuteReader();
+            if (!r.Read()) return null;
+            int msgId = r.GetInt32(0);
+            DateTime createdAt = r.GetDateTime(1);
+            return new ChatMessageDto
+            {
+                MessageId = msgId,
+                SenderId = req.SenderId,
+                SenderName = senderName,
+                ReceiverId = req.ReceiverId,
+                Content = text,
+                IsRead = false,
+                CreatedAt = createdAt.ToString("HH:mm dd/MM")
+            };
+        }
+
+        private void MarkChatReadInSql(MarkChatReadRequestDto? req)
+        {
+            if (req == null || req.UserId <= 0 || req.PeerId <= 0) return;
+            using SqlConnection conn = new SqlConnection(dbConnStr);
+            conn.Open();
+            using var cmd = new SqlCommand(@"UPDATE DirectMessages SET IsRead = 1
+                                             WHERE SenderID = @peer AND ReceiverID = @me AND IsRead = 0", conn);
+            cmd.Parameters.AddWithValue("@peer", req.PeerId);
+            cmd.Parameters.AddWithValue("@me", req.UserId);
+            cmd.ExecuteNonQuery();
         }
 
         private AddFriendResponseDto RemoveFriendInSql(AddFriendRequestDto req)

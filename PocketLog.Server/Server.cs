@@ -323,6 +323,28 @@ BEGIN
         BudgetLimit INT NOT NULL,
         PRIMARY KEY (UserID, Category)
     );
+END
+
+IF OBJECT_ID('dbo.PostLikes', 'U') IS NULL
+BEGIN
+    CREATE TABLE PostLikes (
+        PostID INT NOT NULL FOREIGN KEY REFERENCES ExpensePosts(PostID),
+        UserID INT NOT NULL FOREIGN KEY REFERENCES Users(UserID),
+        CreatedAt DATETIME DEFAULT GETDATE(),
+        PRIMARY KEY (PostID, UserID)
+    );
+END
+
+IF OBJECT_ID('dbo.DirectMessages', 'U') IS NULL
+BEGIN
+    CREATE TABLE DirectMessages (
+        MessageID INT IDENTITY(1,1) PRIMARY KEY,
+        SenderID INT NOT NULL FOREIGN KEY REFERENCES Users(UserID),
+        ReceiverID INT NOT NULL FOREIGN KEY REFERENCES Users(UserID),
+        Content NVARCHAR(MAX) NOT NULL,
+        IsRead BIT DEFAULT 0,
+        CreatedAt DATETIME DEFAULT GETDATE()
+    );
 END";
 
                     using (SqlCommand cmd = new SqlCommand(schemaSql, conn))

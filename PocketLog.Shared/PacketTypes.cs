@@ -16,5 +16,10 @@ namespace PocketLog.Shared
         public const string UPDATE_BUDGET_REQ = "UPDATE_BUDGET_REQ";
         public const string UPDATE_CATEGORY_BUDGET_REQ = "UPDATE_CATEGORY_BUDGET_REQ";
         public const string REFRESH_BROADCAST = "REFRESH_BROADCAST";
+        public const string RESPOND_FRIEND_REQ = "RESPOND_FRIEND_REQ";
+        public const string TOGGLE_LIKE_REQ = "TOGGLE_LIKE_REQ";
+        public const string SEND_CHAT_REQ = "SEND_CHAT_REQ";
+        public const string CHAT_MESSAGE_PUSH = "CHAT_MESSAGE_PUSH";
+        public const string MARK_CHAT_READ_REQ = "MARK_CHAT_READ_REQ";
     }
 }

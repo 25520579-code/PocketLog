@@ -29,6 +29,7 @@ namespace PocketLog.Shared
         public string Username { get; set; } = "";
         public string FullName { get; set; } = "";
         public bool IsOnline { get; set; }
+        public string FriendStatus { get; set; } = "None";
     }
 
     public class AddFriendRequestDto
@@ -57,6 +58,10 @@ namespace PocketLog.Shared
         public int Amount { get; set; }
         public string Time { get; set; } = "";
         public string ImageBase64 { get; set; } = "";
+        public bool IsAuthorOnline { get; set; }
+        public int LikeCount { get; set; }
+        public bool IsLikedByMe { get; set; }
+        public List<string> LikedByNames { get; set; } = new List<string>();
     }
 
     // 4. Gói tin Chia tiền hóa đơn (SplitBills)
@@ -107,13 +112,61 @@ namespace PocketLog.Shared
     }
 
     // 5. Gói tin Đồng bộ toàn bộ dữ liệu về Client
+    public class FriendRequestDto
+    {
+        public int RequesterId { get; set; }
+        public string Username { get; set; } = "";
+        public string FullName { get; set; } = "";
+        public bool IsOnline { get; set; }
+        public string CreatedAt { get; set; } = "";
+    }
+
+    public class RespondFriendRequestDto
+    {
+        public int RequesterId { get; set; }
+        public int AddresseeId { get; set; }
+        public bool Accept { get; set; }
+    }
+
+    public class ToggleLikeRequestDto
+    {
+        public int PostId { get; set; }
+        public int UserId { get; set; }
+    }
+
+    public class ChatMessageDto
+    {
+        public int MessageId { get; set; }
+        public int SenderId { get; set; }
+        public string SenderName { get; set; } = "";
+        public int ReceiverId { get; set; }
+        public string Content { get; set; } = "";
+        public bool IsRead { get; set; }
+        public string CreatedAt { get; set; } = "";
+    }
+
+    public class SendChatRequestDto
+    {
+        public int SenderId { get; set; }
+        public int ReceiverId { get; set; }
+        public string Content { get; set; } = "";
+    }
+
+    public class MarkChatReadRequestDto
+    {
+        public int UserId { get; set; }
+        public int PeerId { get; set; }
+    }
+
     public class SyncDataResponseDto
     {
         public int MonthlyBudget { get; set; }
         public Dictionary<string, int> CategoryBudgets { get; set; } = new Dictionary<string, int>();
         public List<FriendDto> MyFriends { get; set; } = new List<FriendDto>();
         public List<FriendDto> SuggestedUsers { get; set; } = new List<FriendDto>();
+        public List<FriendRequestDto> IncomingFriendRequests { get; set; } = new List<FriendRequestDto>();
         public List<PostDto> Posts { get; set; } = new List<PostDto>();
         public List<SplitBillDto> SplitBills { get; set; } = new List<SplitBillDto>();
+        public List<ChatMessageDto> Messages { get; set; } = new List<ChatMessageDto>();
     }
 }

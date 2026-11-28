@@ -288,12 +288,76 @@ namespace PocketLog.Server.Linux
                             await SendToClientSafeAsync(client, TcpPacket.Create(PacketType.SYNC_RES, syncData));
                             break;
                         }
+
+                    case PacketType.RESPOND_FRIEND_REQ:
+                        {
+                            var req = packet.GetPayload<RespondFriendRequestDto>();
+                            if (req == null) break;
+                            req.AddresseeId = connectedClients[client];
+                            var res = store.RespondFriendRequest(req);
+                            await SendToClientSafeAsync(client, TcpPacket.Create(PacketType.ADD_FRIEND_RES, res));
+                            if (res.Success)
+                            {
+                                Log($"🤝 User#{req.AddresseeId} {(req.Accept ? "chấp nhận" : "từ chối")} lời mời của User#{req.RequesterId}");
+                                await BroadcastRefreshToAllClientsAsync();
+                            }
+                            break;
+                        }
+
+                    case PacketType.TOGGLE_LIKE_REQ:
+                        {
+                            var req = packet.GetPayload<ToggleLikeRequestDto>();
+                            if (req == null) break;
+                            req.UserId = connectedClients[client];
+                            bool liked = store.TogglePostLike(req);
+                            Log($"❤️ User#{req.UserId} {(liked ? "thích" : "bỏ thích")} bài #{req.PostId}");
+                            await BroadcastRefreshToAllClientsAsync();
+                            break;
+                        }
+
+                    case PacketType.SEND_CHAT_REQ:
+                        {
+                            var req = packet.GetPayload<SendChatRequestDto>();
+                            if (req == null) break;
+                            req.SenderId = connectedClients[client];
+                            var msg = store.SaveChatMessage(req);
+                            if (msg != null)
+                            {
+                                Log($"💬 Chat User#{msg.SenderId} -> User#{msg.ReceiverId}");
+                                await SendToUsersSafeAsync(TcpPacket.Create(PacketType.CHAT_MESSAGE_PUSH, msg), msg.SenderId, msg.ReceiverId);
+                            }
+                            break;
+                        }
+
+                    case PacketType.MARK_CHAT_READ_REQ:
+                        {
+                            var req = packet.GetPayload<MarkChatReadRequestDto>();
+                            if (req == null) break;
+                            req.UserId = connectedClients[client];
+                            store.MarkChatRead(req);
+                            break;
+                        }
                 }
             }
             catch (Exception ex)
             {
                 Log($"❌ Lỗi xử lý gói {packet.Type}: {ex.Message}");
             }
+        }
+
+        private async Task SendToUsersSafeAsync(TcpPacket packet, params int[] userIds)
+        {
+            if (userIds == null || userIds.Length == 0) return;
+            var targets = new HashSet<int>(userIds);
+            var tasks = new List<Task>();
+            foreach (var kv in connectedClients)
+            {
+                if (kv.Value > 0 && targets.Contains(kv.Value))
+                {
+                    tasks.Add(SendToClientSafeAsync(kv.Key, packet));
+                }
+            }
+            if (tasks.Count > 0) await Task.WhenAll(tasks);
         }
 
         private async Task SendToClientSafeAsync(TcpClient client, TcpPacket packet)

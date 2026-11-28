@@ -17,6 +17,10 @@ namespace PocketLog.Server.Linux
         void VerifySplitBill(VerifyBillRequestDto req);
         void UpdateUserBudget(UpdateBudgetRequestDto req);
         void UpdateCategoryBudget(UpdateCategoryBudgetRequestDto? req);
+        AddFriendResponseDto RespondFriendRequest(RespondFriendRequestDto? req);
+        bool TogglePostLike(ToggleLikeRequestDto? req);
+        ChatMessageDto? SaveChatMessage(SendChatRequestDto? req);
+        void MarkChatRead(MarkChatReadRequestDto? req);
     }
 
     public static class ServerCommon
