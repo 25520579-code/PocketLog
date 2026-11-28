@@ -1089,7 +1089,7 @@ namespace PocketLog.Client
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
                 string text = badgeCount > 9 ? "9+" : badgeCount.ToString();
-                using Font badgeFont = new Font("Segoe UI", 7.2F, FontStyle.Bold);
+                Font badgeFont = GetCachedPaintFont(7.2F, FontStyle.Bold);
                 Size measured = TextRenderer.MeasureText(
                     g,
                     text,
@@ -1320,7 +1320,7 @@ namespace PocketLog.Client
             {
                 const int padEdge = 12;
                 const int pillGap = 8;
-                using Font pillFont = owner != null ? owner.FontMedium(8.2F) : new Font("Segoe UI", 8.2F, FontStyle.Bold);
+                Font pillFont = GetCachedPaintFont(8.2F, useSemiBold: true);
                 using var fmt = new StringFormat(StringFormat.GenericTypographic)
                 {
                     FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip,
@@ -1432,7 +1432,7 @@ namespace PocketLog.Client
             private void PaintBottomCaptionPill(Graphics g, int w, int h)
             {
                 string cap = string.IsNullOrWhiteSpace(post?.CaptionInside) ? "Khoảnh khắc" : post.CaptionInside.Trim();
-                using Font capFont = owner != null ? owner.FontMedium(9.3F) : new Font("Segoe UI", 9.3F, FontStyle.Bold);
+                Font capFont = GetCachedPaintFont(9.3F, useSemiBold: true);
 
                 int maxPillW = Math.Max(110, w - 28);
                 const int horizPad = 30;
@@ -1693,10 +1693,10 @@ namespace PocketLog.Client
                     scrollOffsetX = Math.Clamp(scrollOffsetX, 0, MaxScrollOffset);
                     int totalSlots = 1 + sortedFriends.Count;
 
-                    using Font initialFont = owner != null ? owner.FontBold(12.5F) : new Font("Segoe UI", 12.5F, FontStyle.Bold);
-                    using Font nameOnlineFont = owner != null ? owner.FontMedium(7.9F) : new Font("Segoe UI", 7.9F, FontStyle.Bold);
-                    using Font nameMutedFont = owner != null ? owner.FontRegular(7.9F) : new Font("Segoe UI", 7.9F, FontStyle.Regular);
-                    using Font badgeFont = owner != null ? owner.FontBold(6.8F) : new Font("Segoe UI", 6.8F, FontStyle.Bold);
+                    Font initialFont = GetCachedPaintFont(12.5F, FontStyle.Bold);
+                    Font nameOnlineFont = GetCachedPaintFont(7.9F, useSemiBold: true);
+                    Font nameMutedFont = GetCachedPaintFont(7.9F);
+                    Font badgeFont = GetCachedPaintFont(6.8F, FontStyle.Bold);
                     using var centerFmt = new StringFormat
                     {
                         Alignment = StringAlignment.Center,
@@ -2192,13 +2192,13 @@ namespace PocketLog.Client
                 bool isNarrow = w < WideBreakpoint;
                 Color eyebrowClr = dark ? p.AccentSecondary : p.AccentPrimary;
 
-                using Font fEyebrow = owner != null ? owner.FontMedium(7.8F) : new Font("Segoe UI Semibold", 7.8F);
-                using Font fHero = owner != null ? owner.FontBold(isNarrow ? 13.5F : 14.5F) : new Font("Segoe UI", isNarrow ? 13.5F : 14.5F, FontStyle.Bold);
-                using Font fSub = owner != null ? owner.FontRegular(8.2F) : new Font("Segoe UI", 8.2F);
-                using Font fPill = owner != null ? owner.FontMedium(7.8F) : new Font("Segoe UI Semibold", 7.8F);
-                using Font fLegend = owner != null ? owner.FontRegular(7.8F) : new Font("Segoe UI", 7.8F);
-                using Font fLegendBold = owner != null ? owner.FontMedium(7.8F) : new Font("Segoe UI Semibold", 7.8F);
-                using Font fCenterSub = owner != null ? owner.FontRegular(7.5F) : new Font("Segoe UI", 7.5F);
+                Font fEyebrow = GetCachedPaintFont(7.8F, useSemiBold: true);
+                Font fHero = GetCachedPaintFont(isNarrow ? 13.5F : 14.5F, FontStyle.Bold);
+                Font fSub = GetCachedPaintFont(8.2F);
+                Font fPill = GetCachedPaintFont(7.8F, useSemiBold: true);
+                Font fLegend = GetCachedPaintFont(7.8F);
+                Font fLegendBold = GetCachedPaintFont(7.8F, useSemiBold: true);
+                Font fCenterSub = GetCachedPaintFont(7.5F);
 
                 TextFormatFlags eyebrowFlags = (isNarrow ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left)
                     | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;

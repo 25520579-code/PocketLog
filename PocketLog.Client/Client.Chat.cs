@@ -22,6 +22,7 @@ namespace PocketLog.Client
         private int unreadChatCount = 0;
         private int chatNextBubbleY = 12;
         private int lastChatLayoutWidth = 0;
+        private string lastRenderedChatSignature = "";
 
         /// <summary>Đếm số tin nhắn chưa đọc từ một người bạn cụ thể.</summary>
         private int GetUnreadCountFromPeer(int peerId)
@@ -113,9 +114,9 @@ namespace PocketLog.Client
                 var circle = new RectangleF(1f, 1f, 36f, 36f);
                 using (var br = new SolidBrush(clrPrimaryGreen))
                     g.FillEllipse(br, circle);
-                using (Font initFont = FontBold(10F))
-                    TextRenderer.DrawText(g, peerInitial, initFont, Rectangle.Round(circle), Color.White,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                Font initFont = GetCachedPaintFont(10F, FontStyle.Bold);
+                TextRenderer.DrawText(g, peerInitial, initFont, Rectangle.Round(circle), Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             };
 
             var lblPeerName = MakeLabel(chatPeerName, 100, 9, 10.5F, FontStyle.Bold, clrTextMain, Math.Max(80, ow - 120));
@@ -236,7 +237,7 @@ namespace PocketLog.Client
                 chatScrollPanel.SyncLayout();
 
                 if (chatPeerId > 0 && chatBubbleHost != null && !chatBubbleHost.IsDisposed &&
-                    Math.Abs(chatBubbleHost.Width - lastChatLayoutWidth) > 2)
+                    Math.Abs(chatBubbleHost.Width - lastChatLayoutWidth) >= 12)
                 {
                     lastChatLayoutWidth = chatBubbleHost.Width;
                     RebuildChatBubbles(chatPeerId);
@@ -294,8 +295,17 @@ namespace PocketLog.Client
 
             chatPeerName = matchedFriend.Name;
             UpdateChatHeaderOnlineStatus();
-            RebuildChatBubbles(chatPeerId);
-            ScrollChatToBottom();
+
+            var peerMsgs = chatMessages.Where(m =>
+                (m.SenderId == currentUserId && m.ReceiverId == chatPeerId) ||
+                (m.SenderId == chatPeerId && m.ReceiverId == currentUserId)).ToList();
+            int lastId = peerMsgs.Count > 0 ? peerMsgs[^1].MessageId : 0;
+            string sig = $"{chatPeerId}:{peerMsgs.Count}:{lastId}:{chatBubbleHost?.Width ?? 0}";
+            if (!string.Equals(sig, lastRenderedChatSignature, StringComparison.Ordinal))
+            {
+                RebuildChatBubbles(chatPeerId);
+                ScrollChatToBottom();
+            }
         }
 
         /// <summary>Đóng cửa sổ chat overlay.</summary>
@@ -428,6 +438,8 @@ namespace PocketLog.Client
                     .ToList();
 
                 chatNextBubbleY = 12;
+                int lastId = msgs.Count > 0 ? msgs[^1].MessageId : 0;
+                lastRenderedChatSignature = $"{peerId}:{msgs.Count}:{lastId}:{chatBubbleHost.Width}";
                 if (msgs.Count == 0)
                 {
                     pnlChatEmptyHint = BuildChatEmptyState(chatBubbleHost.Width);
@@ -520,18 +532,12 @@ namespace PocketLog.Client
             string ts = msg.CreatedAt ?? "";
             if (ts.Length > 11) ts = ts[^11..];
 
-            Size textSz;
-            Size tsSz;
-            using (Font fnt = FontRegular(9.4F))
-            {
-                textSz = TextRenderer.MeasureText(body, fnt, new Size(Math.Max(60, bubbleMaxW - padH * 2), 4000),
-                    TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-            }
-            using (Font ftTs = FontRegular(7.4F))
-            {
-                tsSz = TextRenderer.MeasureText(ts, ftTs, new Size(bubbleMaxW, 30),
-                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-            }
+            Font fnt = GetCachedPaintFont(9.4F);
+            Size textSz = TextRenderer.MeasureText(body, fnt, new Size(Math.Max(60, bubbleMaxW - padH * 2), 4000),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            Font ftTs = GetCachedPaintFont(7.4F);
+            Size tsSz = TextRenderer.MeasureText(ts, ftTs, new Size(bubbleMaxW, 30),
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
             int bw = Math.Clamp(Math.Max(textSz.Width, tsSz.Width) + padH * 2 + 8, 86, bubbleMaxW);
             int bh = Math.Max(48, textSz.Height + padV * 2 + 18);
@@ -568,15 +574,11 @@ namespace PocketLog.Client
                 }
 
                 var contentRect = new Rectangle(padH, padV, Math.Max(20, bw - padH * 2), Math.Max(14, bh - padV * 2 - 15));
-                using (Font ft = FontRegular(9.4F))
-                {
-                    TextRenderer.DrawText(g, body, ft, contentRect, textColor,
-                        TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
-                }
+                TextRenderer.DrawText(g, body, fnt, contentRect, textColor,
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
 
                 if (!string.IsNullOrEmpty(ts))
                 {
-                    using Font ftTs = FontRegular(7.4F);
                     var tsRect = new Rectangle(padH, bh - 18, Math.Max(20, bw - padH * 2), 14);
                     TextRenderer.DrawText(g, ts, ftTs, tsRect, timeColor,
                         TextFormatFlags.Right | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);

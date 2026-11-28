@@ -24,6 +24,7 @@ namespace PocketLog.Client
         }
 
         private string currentFriendsSearchKeyword = "";
+        private int lastRenderedDrawerW = 0;
 
         private int ComputeDrawerWidth(int backdropWidth)
         {
@@ -102,12 +103,24 @@ namespace PocketLog.Client
                 {
                     drawerTargetX = pnlDrawerBackdrop.Width - drawerW;
                     pnlFriendsDrawer.Left = drawerTargetX;
-                    RenderFriendsDrawerContent(currentFriendsSearchKeyword);
+                    bool prevStacked = Math.Max(220, lastRenderedDrawerW - 40) < 410;
+                    bool nextStacked = Math.Max(220, drawerW - 40) < 410;
+                    if (prevStacked != nextStacked || Math.Abs(drawerW - lastRenderedDrawerW) >= 48)
+                    {
+                        RenderFriendsDrawerContent(currentFriendsSearchKeyword);
+                    }
+                    else
+                    {
+                        foreach (Control c in pnlFriendsDrawer.Controls)
+                        {
+                            if (c is AndroidOverlayScrollPanel sc && !sc.IsDisposed) sc.SyncLayout();
+                        }
+                    }
                     pnlDrawerBackdrop.Invalidate();
                 }
             };
 
-            drawerTimer = new System.Windows.Forms.Timer { Interval = 12 };
+            drawerTimer = new System.Windows.Forms.Timer { Interval = 16 };
             drawerTimer.Tick += (s, e) =>
             {
                 if (IsDisposed || drawerTimer == null || pnlDrawerBackdrop == null || pnlDrawerBackdrop.IsDisposed || pnlFriendsDrawer == null || pnlFriendsDrawer.IsDisposed)
@@ -116,16 +129,26 @@ namespace PocketLog.Client
                     return;
                 }
                 int cur = pnlFriendsDrawer.Left;
+                void InvalidateSlidingStrip(int oldLeft, int newLeft)
+                {
+                    int minX = Math.Max(0, Math.Min(oldLeft, newLeft) - 18);
+                    int maxX = Math.Min(pnlDrawerBackdrop.Width, Math.Max(oldLeft, newLeft) + 4);
+                    if (maxX > minX)
+                        pnlDrawerBackdrop.Invalidate(new Rectangle(minX, 0, maxX - minX, pnlDrawerBackdrop.Height));
+                }
+
                 if (cur > drawerTargetX)
                 {
-                    pnlFriendsDrawer.Left = Math.Max(drawerTargetX, cur - Math.Max(28, (cur - drawerTargetX) / 2));
-                    pnlDrawerBackdrop.Invalidate();
+                    int next = Math.Max(drawerTargetX, cur - Math.Max(28, (cur - drawerTargetX) / 2));
+                    pnlFriendsDrawer.Left = next;
+                    InvalidateSlidingStrip(cur, next);
                 }
                 else if (cur < drawerTargetX)
                 {
-                    pnlFriendsDrawer.Left = Math.Min(drawerTargetX, cur + Math.Max(28, (drawerTargetX - cur) / 2));
-                    pnlDrawerBackdrop.Invalidate();
-                    if (pnlFriendsDrawer.Left >= pnlDrawerBackdrop.Width)
+                    int next = Math.Min(drawerTargetX, cur + Math.Max(28, (drawerTargetX - cur) / 2));
+                    pnlFriendsDrawer.Left = next;
+                    InvalidateSlidingStrip(cur, next);
+                    if (next >= pnlDrawerBackdrop.Width)
                     {
                         pnlDrawerBackdrop.Visible = false;
                         drawerTimer.Stop();
@@ -134,7 +157,7 @@ namespace PocketLog.Client
                 else
                 {
                     drawerTimer.Stop();
-                    pnlDrawerBackdrop.Invalidate();
+                    InvalidateSlidingStrip(cur, cur);
                 }
             };
 
@@ -192,6 +215,7 @@ namespace PocketLog.Client
             pnlFriendsDrawer.Controls.Clear();
             foreach (var oc in oldCtrls) { try { oc.Dispose(); } catch { } }
             int dw = pnlFriendsDrawer.Width;
+            lastRenderedDrawerW = dw;
 
             pnlFriendsDrawer.FillColor = clrCardBg;
             pnlFriendsDrawer.BorderColor = clrBorderLight;
@@ -400,9 +424,9 @@ namespace PocketLog.Client
                 var innerRect = new RectangleF(3f, 3f, 36f, 36f);
                 using (var br = new SolidBrush(theme.AccentPrimary))
                     g.FillEllipse(br, innerRect);
-                using (Font f2 = FontBold(10F))
-                    TextRenderer.DrawText(g, initial, f2, Rectangle.Round(innerRect), Color.White,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                Font f2 = GetCachedPaintFont(10F, FontStyle.Bold);
+                TextRenderer.DrawText(g, initial, f2, Rectangle.Round(innerRect), Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 if (req.IsOnline)
                 {
                     using var haloBr = new SolidBrush(clrSoftGreenBg);
@@ -532,16 +556,14 @@ namespace PocketLog.Client
                     g.FillEllipse(avtBrush, innerRect);
                 }
 
-                using (Font initFont = FontBold(10F))
-                {
-                    TextRenderer.DrawText(
-                        g,
-                        initial,
-                        initFont,
-                        Rectangle.Round(innerRect),
-                        Color.White,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-                }
+                Font initFont = GetCachedPaintFont(10F, FontStyle.Bold);
+                TextRenderer.DrawText(
+                    g,
+                    initial,
+                    initFont,
+                    Rectangle.Round(innerRect),
+                    Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
                 if (u.IsOnline)
                 {

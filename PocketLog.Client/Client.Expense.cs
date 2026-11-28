@@ -1379,14 +1379,14 @@ namespace PocketLog.Client
             }
         }
 
-        private Image Base64ToImage(string base64)
+        private static Bitmap DecodeBase64Bitmap(string base64)
         {
             if (string.IsNullOrEmpty(base64)) return null;
             try
             {
                 byte[] bytes = Convert.FromBase64String(base64);
-                using MemoryStream ms = new MemoryStream(bytes);
-                using Image temp = Image.FromStream(ms);
+                using MemoryStream ms = new MemoryStream(bytes, writable: false);
+                using Image temp = Image.FromStream(ms, useEmbeddedColorManagement: false, validateImageData: false);
                 return new Bitmap(temp);
             }
             catch
@@ -1394,5 +1394,7 @@ namespace PocketLog.Client
                 return null;
             }
         }
+
+        private Image Base64ToImage(string base64) => DecodeBase64Bitmap(base64);
     }
 }

@@ -159,6 +159,11 @@ namespace PocketLog.Client
         private readonly List<LocketPost> posts = new List<LocketPost>();
         private readonly List<TaggedDebtItem> taggedDebts = new List<TaggedDebtItem>();
         private readonly Dictionary<string, int> categoryBudgets = new Dictionary<string, int>();
+        private readonly Dictionary<string, Image> postImageCache = new Dictionary<string, Image>();
+        private readonly Dictionary<string, Image> proofImageCache = new Dictionary<string, Image>();
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int TenthsPt, int Style, bool SemiBold), Font> PaintFontCache
+            = new System.Collections.Concurrent.ConcurrentDictionary<(int, int, bool), Font>();
 
         // Chat state
         private readonly List<ChatMessageDto> chatMessages = new List<ChatMessageDto>();
@@ -219,6 +224,19 @@ namespace PocketLog.Client
             ? new Font("Segoe UI Semibold", size, FontStyle.Regular)
             : new Font("Segoe UI", size, FontStyle.Bold);
         protected Font FontBold(float size) => new Font("Segoe UI", size, FontStyle.Bold);
+
+        /// <summary>Font dùng riêng trong OnPaint/Measure (cache tĩnh, KHÔNG dispose).</summary>
+        protected static Font GetCachedPaintFont(float size, FontStyle style = FontStyle.Regular, bool useSemiBold = false)
+        {
+            int tenths = Math.Max(40, (int)Math.Round(size * 10f));
+            bool semi = useSemiBold && SemiBoldFamilyName == "Segoe UI Semibold";
+            FontStyle resolvedStyle = (useSemiBold && !semi) ? FontStyle.Bold : style;
+            return PaintFontCache.GetOrAdd((tenths, (int)resolvedStyle, semi), key =>
+            {
+                string family = key.SemiBold ? "Segoe UI Semibold" : "Segoe UI";
+                return new Font(family, key.TenthsPt / 10f, (FontStyle)key.Style);
+            });
+        }
 
         protected string GetCategoryCleanName(string key)
         {
@@ -296,19 +314,51 @@ namespace PocketLog.Client
 
         private void DisposeCachedImages()
         {
+            var disposedSet = new HashSet<Image>();
+
+            foreach (var img in postImageCache.Values)
+            {
+                if (img != null && disposedSet.Add(img))
+                {
+                    try { img.Dispose(); } catch { }
+                }
+            }
+            postImageCache.Clear();
+
+            foreach (var img in proofImageCache.Values)
+            {
+                if (img != null && disposedSet.Add(img))
+                {
+                    try { img.Dispose(); } catch { }
+                }
+            }
+            proofImageCache.Clear();
+
             foreach (var p in posts)
             {
-                try { p.CustomImage?.Dispose(); } catch { }
+                if (p.CustomImage != null && disposedSet.Add(p.CustomImage))
+                {
+                    try { p.CustomImage.Dispose(); } catch { }
+                }
                 p.CustomImage = null;
             }
             posts.Clear();
 
             foreach (var d in taggedDebts)
             {
-                try { d.ProofImage?.Dispose(); } catch { }
+                if (d.ProofImage != null && disposedSet.Add(d.ProofImage))
+                {
+                    try { d.ProofImage.Dispose(); } catch { }
+                }
                 d.ProofImage = null;
             }
             taggedDebts.Clear();
+
+            lock (imageKeySnapshotLock)
+            {
+                knownPostImageKeys.Clear();
+                knownProofImageKeys.Clear();
+            }
         }
 
         protected void UpdateHeaderUserUI(string fullName)
@@ -471,7 +521,7 @@ namespace PocketLog.Client
         }
 
         // Cắt ảnh tỷ lệ trung tâm (Center-Crop) giống Android ImageView CENTER_CROP
-        protected Bitmap FitImageCover(Image src, int targetW, int targetH)
+        protected Bitmap FitImageCover(Image src, int targetW, int targetH, bool fastPreview = false)
         {
             if (src == null || targetW <= 4 || targetH <= 4) return null;
             try
@@ -485,9 +535,9 @@ namespace PocketLog.Client
                 Bitmap bmp = new Bitmap(targetW, targetH);
                 using (Graphics g = Graphics.FromImage(bmp))
                 {
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.SmoothingMode = SmoothingMode.HighQuality;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.InterpolationMode = fastPreview ? InterpolationMode.Bilinear : InterpolationMode.HighQualityBicubic;
+                    g.SmoothingMode = fastPreview ? SmoothingMode.HighSpeed : SmoothingMode.HighQuality;
+                    g.PixelOffsetMode = fastPreview ? PixelOffsetMode.Half : PixelOffsetMode.HighQuality;
                     g.DrawImage(src, new Rectangle(offsetX, offsetY, drawW, drawH));
                 }
                 return bmp;
@@ -1844,6 +1894,13 @@ namespace PocketLog.Client
             if (!paneHosts.TryGetValue(tabKey, out Panel host) || host == null || host.IsDisposed)
                 return;
 
+            int savedScrollY = 0;
+            bool restoreScroll = (tabKey == "FEED" || tabKey == "EXPENSE");
+            if (restoreScroll && host.Controls.Count > 0 && host.Controls[0] is AndroidOverlayScrollPanel prevScroll && !prevScroll.IsDisposed)
+            {
+                savedScrollY = prevScroll.ScrollOffsetY;
+            }
+
             if (tabKey == "CAMERA")
             {
                 StopWebcam();
@@ -1864,6 +1921,11 @@ namespace PocketLog.Client
                 Control fresh = CreateContentForTab(tabKey);
                 fresh.Dock = DockStyle.Fill;
                 host.Controls.Add(fresh);
+                if (restoreScroll && savedScrollY > 0 && fresh is AndroidOverlayScrollPanel freshScroll && !freshScroll.IsDisposed)
+                {
+                    freshScroll.SyncLayout();
+                    freshScroll.SetScrollOffset(savedScrollY, animate: false);
+                }
             }
             finally
             {

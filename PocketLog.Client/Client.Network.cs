@@ -9,6 +9,9 @@ namespace PocketLog.Client
 {
     public partial class Client
     {
+        private readonly object imageKeySnapshotLock = new object();
+        private readonly HashSet<string> knownPostImageKeys = new HashSet<string>();
+        private readonly HashSet<string> knownProofImageKeys = new HashSet<string>();
         private async Task SendPacketSafeAsync(TcpPacket packet)
         {
             if (!isConnected || netStream == null) return;
@@ -94,7 +97,16 @@ namespace PocketLog.Client
                                 var syncData = packet.GetPayload<SyncDataResponseDto>();
                                 if (syncData != null)
                                 {
-                                    BeginInvoke(new Action(() => ApplySyncedDataToUI(syncData)));
+                                    var (prePosts, preProofs) = await Task.Run(() => PreDecodeUncachedSyncImages(syncData));
+                                    if (!IsDisposed && IsHandleCreated)
+                                    {
+                                        BeginInvoke(new Action(() => ApplySyncedDataInternal(syncData, prePosts, preProofs)));
+                                    }
+                                    else
+                                    {
+                                        DisposeUnusedImageMap(prePosts);
+                                        DisposeUnusedImageMap(preProofs);
+                                    }
                                 }
                                 break;
                             }
@@ -142,7 +154,96 @@ namespace PocketLog.Client
             }
         }
 
-        private void ApplySyncedDataToUI(SyncDataResponseDto data)
+        private static string ComputeImageCacheKey(int itemId, string base64)
+        {
+            if (string.IsNullOrEmpty(base64)) return null;
+            int len = base64.Length;
+            int headLen = Math.Min(16, len);
+            string head = base64.Substring(0, headLen);
+            string tail = len > 16 ? base64.Substring(len - 16, 16) : head;
+            return $"{itemId}:{len}:{head}:{tail}";
+        }
+
+        private (Dictionary<string, Image> Posts, Dictionary<string, Image> Proofs) PreDecodeUncachedSyncImages(SyncDataResponseDto data)
+        {
+            var prePosts = new Dictionary<string, Image>();
+            var preProofs = new Dictionary<string, Image>();
+            HashSet<string> postSnapshot;
+            HashSet<string> proofSnapshot;
+            lock (imageKeySnapshotLock)
+            {
+                postSnapshot = new HashSet<string>(knownPostImageKeys);
+                proofSnapshot = new HashSet<string>(knownProofImageKeys);
+            }
+
+            if (data.Posts != null)
+            {
+                foreach (var p in data.Posts)
+                {
+                    string key = ComputeImageCacheKey(p.PostId, p.ImageBase64);
+                    if (key != null && !postSnapshot.Contains(key) && !prePosts.ContainsKey(key))
+                    {
+                        Bitmap bmp = DecodeBase64Bitmap(p.ImageBase64);
+                        if (bmp != null) prePosts[key] = bmp;
+                    }
+                }
+            }
+
+            if (data.SplitBills != null)
+            {
+                foreach (var b in data.SplitBills)
+                {
+                    string key = ComputeImageCacheKey(b.SplitId, b.ProofImageBase64);
+                    if (key != null && !proofSnapshot.Contains(key) && !preProofs.ContainsKey(key))
+                    {
+                        Bitmap bmp = DecodeBase64Bitmap(b.ProofImageBase64);
+                        if (bmp != null) preProofs[key] = bmp;
+                    }
+                }
+            }
+
+            return (prePosts, preProofs);
+        }
+
+        private static void DisposeUnusedImageMap(Dictionary<string, Image> map)
+        {
+            if (map == null || map.Count == 0) return;
+            foreach (var img in map.Values)
+            {
+                try { img?.Dispose(); } catch { }
+            }
+            map.Clear();
+        }
+
+        private static void PruneImageCache(Dictionary<string, Image> cache, HashSet<string> keepKeys)
+        {
+            List<string> staleKeys = null;
+            foreach (string key in cache.Keys)
+            {
+                if (!keepKeys.Contains(key))
+                {
+                    staleKeys ??= new List<string>();
+                    staleKeys.Add(key);
+                }
+            }
+            if (staleKeys == null) return;
+
+            foreach (string key in staleKeys)
+            {
+                if (cache.TryGetValue(key, out Image staleImg))
+                {
+                    cache.Remove(key);
+                    try { staleImg?.Dispose(); } catch { }
+                }
+            }
+        }
+
+        private void ApplySyncedDataToUI(SyncDataResponseDto data) => ApplySyncedDataInternal(data, null, null);
+
+        private void ApplySyncedDataInternal(
+            SyncDataResponseDto data,
+            Dictionary<string, Image> preDecodedPosts,
+            Dictionary<string, Image> preDecodedProofs)
         {
             totalBudgetLimit = data.MonthlyBudget > 0 ? data.MonthlyBudget : totalBudgetLimit;
 
@@ -186,15 +287,37 @@ namespace PocketLog.Client
             foreach (var req in data.IncomingFriendRequests)
                 incomingFriendRequests.Add(req);
 
-            // Tin nhắn từ server (50 gần nhất)
+            // Tin nhắn từ server
             chatMessages.Clear();
             foreach (var msg in data.Messages)
                 chatMessages.Add(msg);
 
-            DisposeCachedImages();
+            posts.Clear();
+            taggedDebts.Clear();
 
+            var activePostKeys = new HashSet<string>();
             foreach (var p in data.Posts)
             {
+                string key = ComputeImageCacheKey(p.PostId, p.ImageBase64);
+                Image postImg = null;
+                if (key != null)
+                {
+                    activePostKeys.Add(key);
+                    if (!postImageCache.TryGetValue(key, out postImg))
+                    {
+                        if (preDecodedPosts != null && preDecodedPosts.TryGetValue(key, out Image preImg))
+                        {
+                            postImg = preImg;
+                            preDecodedPosts.Remove(key);
+                        }
+                        else
+                        {
+                            postImg = DecodeBase64Bitmap(p.ImageBase64);
+                        }
+                        if (postImg != null) postImageCache[key] = postImg;
+                    }
+                }
+
                 bool mine = (p.AuthorId == currentUserId);
                 posts.Add(new LocketPost
                 {
@@ -210,12 +333,35 @@ namespace PocketLog.Client
                     Time = p.Time,
                     Emoji = GetCategoryEmoji(p.Category),
                     PhotoBg = GetHarmonizedPostPhotoBg(p, mine),
-                    CustomImage = Base64ToImage(p.ImageBase64)
+                    CustomImage = postImg
                 });
             }
+            PruneImageCache(postImageCache, activePostKeys);
+            DisposeUnusedImageMap(preDecodedPosts);
 
+            var activeProofKeys = new HashSet<string>();
             foreach (var b in data.SplitBills)
             {
+                string key = ComputeImageCacheKey(b.SplitId, b.ProofImageBase64);
+                Image proofImg = null;
+                if (key != null)
+                {
+                    activeProofKeys.Add(key);
+                    if (!proofImageCache.TryGetValue(key, out proofImg))
+                    {
+                        if (preDecodedProofs != null && preDecodedProofs.TryGetValue(key, out Image preImg))
+                        {
+                            proofImg = preImg;
+                            preDecodedProofs.Remove(key);
+                        }
+                        else
+                        {
+                            proofImg = DecodeBase64Bitmap(b.ProofImageBase64);
+                        }
+                        if (proofImg != null) proofImageCache[key] = proofImg;
+                    }
+                }
+
                 taggedDebts.Add(new TaggedDebtItem
                 {
                     SplitId = b.SplitId,
@@ -232,9 +378,19 @@ namespace PocketLog.Client
                     Time = b.Time,
                     IsSentProof = b.IsSentProof,
                     IsConfirmedPaid = b.IsPaid,
-                    ProofImage = Base64ToImage(b.ProofImageBase64),
+                    ProofImage = proofImg,
                     StatusNote = b.StatusNote
                 });
+            }
+            PruneImageCache(proofImageCache, activeProofKeys);
+            DisposeUnusedImageMap(preDecodedProofs);
+
+            lock (imageKeySnapshotLock)
+            {
+                knownPostImageKeys.Clear();
+                foreach (string k in activePostKeys) knownPostImageKeys.Add(k);
+                knownProofImageKeys.Clear();
+                foreach (string k in activeProofKeys) knownProofImageKeys.Add(k);
             }
 
             RecalcUnreadCount(refreshUiOnChange: false);

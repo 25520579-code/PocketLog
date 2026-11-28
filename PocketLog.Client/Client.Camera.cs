@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows.Forms;
 using AForge.Video;
 using AForge.Video.DirectShow;
@@ -22,6 +23,8 @@ namespace PocketLog.Client
         private readonly object frameLock = new object();
         private int selectedCameraIndex = 0;
         private volatile int webcamTargetW = 320, webcamTargetH = 180;
+        private int webcamUiFramePending = 0;
+        private long lastWebcamUiTickMs = 0;
 
         private Action pasteImageToCameraAction;
         private Action refreshCameraFriendsAction;
@@ -214,49 +217,78 @@ namespace PocketLog.Client
 
                 webcamDevice.NewFrame += (sender, eventArgs) =>
                 {
+                    Bitmap raw = null;
+                    Bitmap frameForUi = null;
+                    bool handedOffToUi = false;
                     try
                     {
                         if (!isWebcamStreaming || eventArgs.Frame == null) return;
 
-                        using Bitmap raw = (Bitmap)eventArgs.Frame.Clone();
+                        long nowMs = Environment.TickCount64;
+                        if (nowMs - lastWebcamUiTickMs < 45) return;
+                        if (Interlocked.CompareExchange(ref webcamUiFramePending, 1, 0) != 0) return;
+
+                        lastWebcamUiTickMs = nowMs;
+                        raw = (Bitmap)eventArgs.Frame.Clone();
                         raw.RotateFlip(RotateFlipType.RotateNoneFlipX);
-                        Bitmap frameForStorage = (Bitmap)raw.Clone();
 
                         int boxW = Math.Max(20, webcamTargetW);
                         int boxH = Math.Max(20, webcamTargetH);
-                        Bitmap frameForUi = FitImageCover(raw, boxW, boxH) ?? (Bitmap)raw.Clone();
-
-                        lock (frameLock)
+                        frameForUi = FitImageCover(raw, boxW, boxH, fastPreview: true);
+                        if (frameForUi == null)
                         {
-                            latestWebcamFrame?.Dispose();
-                            latestWebcamFrame = frameForStorage;
+                            frameForUi = raw;
+                            raw = null;
+                        }
+                        else
+                        {
+                            lock (frameLock)
+                            {
+                                latestWebcamFrame?.Dispose();
+                                latestWebcamFrame = raw;
+                                raw = null;
+                            }
                         }
 
                         if (this.IsHandleCreated && !this.IsDisposed)
                         {
+                            handedOffToUi = true;
                             this.BeginInvoke(new Action(() =>
                             {
-                                if (isWebcamStreaming && !targetPictureBox.IsDisposed)
+                                try
                                 {
-                                    Image oldImg = targetPictureBox.Image;
-                                    targetPictureBox.Image = frameForUi;
-                                    targetPictureBox.Visible = true;
-                                    lblStatusOverlay.Visible = false;
-                                    InvalidateViewfinderChildren(targetPictureBox);
-                                    oldImg?.Dispose();
+                                    if (isWebcamStreaming && !targetPictureBox.IsDisposed)
+                                    {
+                                        Image oldImg = targetPictureBox.Image;
+                                        targetPictureBox.Image = frameForUi;
+                                        frameForUi = null;
+                                        targetPictureBox.Visible = true;
+                                        lblStatusOverlay.Visible = false;
+                                        InvalidateViewfinderChildren(targetPictureBox);
+                                        oldImg?.Dispose();
+                                    }
+                                    else
+                                    {
+                                        frameForUi?.Dispose();
+                                    }
                                 }
-                                else
+                                finally
                                 {
-                                    frameForUi.Dispose();
+                                    Interlocked.Exchange(ref webcamUiFramePending, 0);
                                 }
                             }));
                         }
-                        else
-                        {
-                            frameForUi.Dispose();
-                        }
                     }
                     catch { }
+                    finally
+                    {
+                        raw?.Dispose();
+                        if (!handedOffToUi)
+                        {
+                            frameForUi?.Dispose();
+                            Interlocked.Exchange(ref webcamUiFramePending, 0);
+                        }
+                    }
                 };
 
                 isWebcamStreaming = true;
@@ -290,6 +322,7 @@ namespace PocketLog.Client
         private void StopWebcam()
         {
             isWebcamStreaming = false;
+            Interlocked.Exchange(ref webcamUiFramePending, 0);
             try
             {
                 if (webcamDevice != null)
