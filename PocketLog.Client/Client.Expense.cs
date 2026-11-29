@@ -367,6 +367,182 @@ namespace PocketLog.Client
             return myPostsShare + taggedAsDebtorShare;
         }
 
+        private int CalculateTotalAllocatedCategoryBudget(string overrideCategory = null, int? overrideLimit = null)
+        {
+            long sum = 0;
+            foreach (var cat in standardCategories)
+            {
+                if (overrideLimit.HasValue && string.Equals(cat.Key, overrideCategory, StringComparison.Ordinal))
+                {
+                    sum += overrideLimit.Value;
+                }
+                else
+                {
+                    sum += categoryBudgets.TryGetValue(cat.Key, out int val) ? val : 0;
+                }
+            }
+            return (int)Math.Min(int.MaxValue, sum);
+        }
+
+        private System.Threading.Tasks.Task<bool> ShowBudgetOverflowWarningDialogAsync(
+            string title,
+            string message,
+            string confirmText = "Vẫn lưu",
+            string cancelText = "Hủy")
+        {
+            Color dangerBorder = isDarkMode ? Color.FromArgb(136, 19, 55) : Color.FromArgb(254, 205, 211);
+
+            int hostW = Math.Max(320, this.ClientSize.Width);
+            int cardW = Math.Clamp(hostW - 48, 300, 440);
+            int padX = 22;
+
+            using var modal = new Form
+            {
+                FormBorderStyle = FormBorderStyle.None,
+                ShowInTaskbar = false,
+                StartPosition = FormStartPosition.Manual,
+                BackColor = clrCardBg,
+                KeyPreview = true
+            };
+
+            var modalBorderless = new Guna2BorderlessForm
+            {
+                ContainerControl = modal,
+                BorderRadius = 24,
+                ResizeForm = false,
+                DragForm = false,
+                HasFormShadow = true
+            };
+
+            var card = new Guna2Panel
+            {
+                Dock = DockStyle.Fill,
+                BorderRadius = 24,
+                FillColor = clrCardBg,
+                BorderColor = dangerBorder,
+                BorderThickness = 1,
+                BackColor = clrCardBg,
+                UseTransparentBackground = false
+            };
+
+            var badgeIcon = new Guna2Panel
+            {
+                Size = new Size(42, 42),
+                Location = new Point(padX, 22),
+                BorderRadius = 14,
+                FillColor = clrSoftRedBg,
+                BackColor = clrCardBg,
+                UseTransparentBackground = false
+            };
+            badgeIcon.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using var pen = new Pen(clrRedDanger, 2.2F)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                    LineJoin = LineJoin.Round
+                };
+                PointF[] tri =
+                {
+                    new PointF(21f, 10.5f),
+                    new PointF(31.5f, 29.5f),
+                    new PointF(10.5f, 29.5f)
+                };
+                e.Graphics.DrawPolygon(pen, tri);
+                e.Graphics.DrawLine(pen, 21f, 16.5f, 21f, 22.5f);
+                using var dotBrush = new SolidBrush(clrRedDanger);
+                e.Graphics.FillEllipse(dotBrush, 19.6f, 25.0f, 2.8f, 2.8f);
+            };
+
+            var lblTitle = new Label
+            {
+                Text = title,
+                Font = FontBold(10.8F),
+                ForeColor = clrTextMain,
+                BackColor = Color.Transparent,
+                UseMnemonic = false,
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+
+            var lblMessage = new Label
+            {
+                Text = message,
+                Font = FontRegular(9.2F),
+                ForeColor = clrTextMuted,
+                BackColor = Color.Transparent,
+                UseMnemonic = false,
+                AutoSize = false
+            };
+
+            var btnCancel = MakeBtn(cancelText, 0, 0, 96, 40, 14, clrInputBg, clrTextMain, clrBorderLight, 1, 9.0F);
+            btnCancel.HoverState.FillColor = clrBorderLight;
+            btnCancel.HoverState.ForeColor = clrTextMain;
+
+            var btnConfirm = MakeBtn(confirmText, 0, 0, 118, 40, 14, clrRedDanger, Color.White, clrRedDanger, 0, 9.0F);
+            btnConfirm.HoverState.FillColor = BlendControlColor(clrRedDanger, Color.Black, 0.12f);
+            btnConfirm.HoverState.ForeColor = Color.White;
+
+            int titleLeft = badgeIcon.Right + 12;
+            int titleW = Math.Max(140, cardW - titleLeft - padX);
+            int titleH = TextRenderer.MeasureText(
+                title,
+                lblTitle.Font,
+                new Size(titleW, 120),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+            lblTitle.SetBounds(titleLeft, 22, titleW, Math.Max(badgeIcon.Height, titleH));
+
+            int msgTop = Math.Max(badgeIcon.Bottom, lblTitle.Bottom) + 14;
+            int msgW = Math.Max(180, cardW - padX * 2);
+            int msgH = TextRenderer.MeasureText(
+                message,
+                lblMessage.Font,
+                new Size(msgW, 400),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 4;
+            lblMessage.SetBounds(padX, msgTop, msgW, msgH);
+
+            int btnY = lblMessage.Bottom + 20;
+            int btnConfirmW = Math.Max(110, MeasurePillBtnWidth(confirmText, 9.0F, 14));
+            int btnCancelW = Math.Max(90, MeasurePillBtnWidth(cancelText, 9.0F, 14));
+            btnConfirm.SetBounds(cardW - padX - btnConfirmW, btnY, btnConfirmW, 40);
+            btnCancel.SetBounds(btnConfirm.Left - 10 - btnCancelW, btnY, btnCancelW, 40);
+
+            int cardH = btnConfirm.Bottom + 22;
+            modal.ClientSize = new Size(cardW, cardH);
+            modal.Location = new Point(
+                this.Left + Math.Max(0, (this.Width - cardW) / 2),
+                this.Top + Math.Max(0, (this.Height - cardH) / 2));
+
+            card.Controls.AddRange(new Control[] { badgeIcon, lblTitle, lblMessage, btnCancel, btnConfirm });
+            modal.Controls.Add(card);
+
+            btnCancel.Click += (s, e) =>
+            {
+                modal.DialogResult = DialogResult.Cancel;
+                modal.Close();
+            };
+            btnConfirm.Click += (s, e) =>
+            {
+                modal.DialogResult = DialogResult.OK;
+                modal.Close();
+            };
+            modal.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Escape)
+                {
+                    e.Handled = true;
+                    modal.DialogResult = DialogResult.Cancel;
+                    modal.Close();
+                }
+            };
+            modal.Shown += (s, e) => btnCancel.Focus();
+
+            DialogResult result = modal.ShowDialog(this);
+            modalBorderless.Dispose();
+            return System.Threading.Tasks.Task.FromResult(result == DialogResult.OK);
+        }
+
         private Control BuildExpenseScreen()
         {
             AppPalette theme = CurrentTheme;
@@ -935,7 +1111,9 @@ namespace PocketLog.Client
 
             // --- Monthly Budget Overview Card (BudgetDonutCard + Total Budget Editor) ABOVE Category List ---
             int grandTotal = CalculateTotalPersonalSpent();
+            int totalAllocatedBudget = CalculateTotalAllocatedCategoryBudget();
             bool isTotalOver = totalBudgetLimit > 0 && grandTotal > totalBudgetLimit;
+            bool isAllocatedOver = totalBudgetLimit > 0 && totalAllocatedBudget > totalBudgetLimit;
             var donutSlices = new List<BudgetSlice>(standardCategories.Length);
             foreach (var cat in standardCategories)
             {
@@ -951,7 +1129,7 @@ namespace PocketLog.Client
                 Anchor = AnchorStyles.Top | AnchorStyles.Left,
                 CornerRadius = 22,
                 CardFillColor = clrCardBg,
-                CardBorderColor = isTotalOver ? overCardBorder : clrBorderLight,
+                CardBorderColor = (isTotalOver || isAllocatedOver) ? overCardBorder : clrBorderLight,
                 CardBorderThickness = 1,
                 ElevationLevel = 2,
                 BackColor = clrAppBg
@@ -980,12 +1158,16 @@ namespace PocketLog.Client
             totalActionGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, saveTotalBtnW));
             totalActionGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            var txtTotalIn = MakeTextBox(totalBudgetLimit.ToString("N0"), "Tổng hạn mức", 0, 0, 140, 42, clrCardBg, true);
+            var txtTotalIn = MakeTextBox(totalBudgetLimit > 0 ? totalBudgetLimit.ToString("N0") : "", "Nhập số tiền", 0, 0, 140, 42, clrCardBg, true);
             txtTotalIn.Dock = DockStyle.Fill;
             txtTotalIn.FillColor = theme.InputBg;
             txtTotalIn.FocusedState.FillColor = theme.CardBg;
             txtTotalIn.BorderColor = clrSoftGreenBorder;
             txtTotalIn.Margin = new Padding(0, 1, 8, 1);
+
+            Color disabledGradStart = BlendControlColor(theme.AccentPrimary, clrCardBg, isDarkMode ? 0.38f : 0.32f);
+            Color disabledGradEnd = BlendControlColor(theme.AccentSecondary, clrCardBg, isDarkMode ? 0.38f : 0.32f);
+            Color disabledBtnInk = Color.FromArgb(245, 248, 255);
 
             var btnSetTotal = new Guna2GradientButton
             {
@@ -1001,16 +1183,38 @@ namespace PocketLog.Client
                 BackColor = Color.Transparent,
                 UseTransparentBackground = true,
                 AutoRoundedCorners = false,
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                Enabled = false
             };
-            btnSetTotal.DisabledState.FillColor = clrInputBg;
-            btnSetTotal.DisabledState.FillColor2 = clrInputBg;
-            btnSetTotal.DisabledState.ForeColor = clrTextMuted;
+            btnSetTotal.DisabledState.FillColor = disabledGradStart;
+            btnSetTotal.DisabledState.FillColor2 = disabledGradEnd;
+            btnSetTotal.DisabledState.ForeColor = disabledBtnInk;
             AttachEdgeResizeRedirector(btnSetTotal);
+            txtTotalIn.TextChanged += (s, e) =>
+            {
+                bool validChanged = int.TryParse(txtTotalIn.Text.Replace(".", "").Replace(",", "").Trim(), out int parsed)
+                    && parsed > 0
+                    && parsed != totalBudgetLimit;
+                btnSetTotal.Enabled = validChanged;
+            };
             btnSetTotal.Click += async (s, e) =>
             {
                 if (int.TryParse(txtTotalIn.Text.Replace(".", "").Replace(",", "").Trim(), out int nTot) && nTot > 0)
                 {
+                    int currentAlloc = CalculateTotalAllocatedCategoryBudget();
+                    if (currentAlloc > nTot)
+                    {
+                        bool confirmed = await ShowBudgetOverflowWarningDialogAsync(
+                            "Cảnh báo vượt hạn mức tháng",
+                            $"Hạn mức tháng mới ({nTot:N0}đ) đang thấp hơn tổng hạn mức các danh mục hiện tại ({currentAlloc:N0}đ) là {(currentAlloc - nTot):N0}đ.\n\nBạn vẫn muốn lưu hạn mức tháng này chứ?");
+                        if (!confirmed)
+                        {
+                            txtTotalIn.Text = totalBudgetLimit > 0 ? totalBudgetLimit.ToString("N0") : "";
+                            return;
+                        }
+                    }
+
+                    btnSetTotal.Enabled = false;
                     totalBudgetLimit = nTot;
                     await SendPacketSafeAsync(TcpPacket.Create(PacketType.UPDATE_BUDGET_REQ, new UpdateBudgetRequestDto
                     {
@@ -1024,7 +1228,31 @@ namespace PocketLog.Client
             totalActionGrid.Controls.Add(txtTotalIn, 0, 0);
             totalActionGrid.Controls.Add(btnSetTotal, 1, 0);
 
-            cardBudgetOverview.Controls.AddRange(new Control[] { donutCard, dividerBudget, totalActionGrid });
+            var pnlAllocWarning = new Guna2Panel
+            {
+                BorderRadius = 12,
+                FillColor = clrSoftRedBg,
+                BorderColor = overCardBorder,
+                BorderThickness = 1,
+                BackColor = clrCardBg,
+                UseTransparentBackground = false,
+                Visible = isAllocatedOver
+            };
+            var lblAllocWarning = new Label
+            {
+                Text = isAllocatedOver
+                    ? $"Cảnh báo: Tổng hạn mức các danh mục đang vượt hạn mức tháng {(totalAllocatedBudget - totalBudgetLimit):N0}đ."
+                    : "",
+                Font = FontMedium(8.2F),
+                ForeColor = clrRedDanger,
+                BackColor = Color.Transparent,
+                UseMnemonic = false,
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            pnlAllocWarning.Controls.Add(lblAllocWarning);
+
+            cardBudgetOverview.Controls.AddRange(new Control[] { donutCard, dividerBudget, totalActionGrid, pnlAllocWarning });
 
             void LayoutBudgetOverviewCard()
             {
@@ -1037,7 +1265,22 @@ namespace PocketLog.Client
                 dividerBudget.SetBounds(inner.Left + 14, donutCard.Bottom + 8, Math.Max(100, inner.Width - 28), 1);
                 totalActionGrid.SetBounds(inner.Left + 12, dividerBudget.Bottom + 10, contentW, 46);
 
-                int targetH = totalActionGrid.Bottom + 12 + 6;
+                int bottomAnchor = totalActionGrid.Bottom;
+                if (isAllocatedOver)
+                {
+                    int textW = Math.Max(120, contentW - 24);
+                    int textH = TextRenderer.MeasureText(
+                        lblAllocWarning.Text,
+                        lblAllocWarning.Font,
+                        new Size(textW, 200),
+                        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+                    int warnH = Math.Max(36, textH + 14);
+                    pnlAllocWarning.SetBounds(inner.Left + 12, totalActionGrid.Bottom + 8, contentW, warnH);
+                    lblAllocWarning.SetBounds(12, 6, textW, warnH - 12);
+                    bottomAnchor = pnlAllocWarning.Bottom;
+                }
+
+                int targetH = bottomAnchor + 12 + 6;
                 if (cardBudgetOverview.Height != targetH)
                 {
                     cardBudgetOverview.Height = targetH;
@@ -1071,8 +1314,8 @@ namespace PocketLog.Client
             {
                 string catName = cat.Key;
                 int spent = CalculatePersonalSpentByCategory(catName);
-                int limit = categoryBudgets.ContainsKey(catName) ? categoryBudgets[catName] : 500000;
-                bool isOver = spent > limit;
+                int limit = categoryBudgets.ContainsKey(catName) ? categoryBudgets[catName] : 0;
+                bool isOver = limit > 0 && spent > limit;
                 Color catAccent = isOver ? clrRedDanger : GetCategoryAccentColor(catName);
                 Color badgeBg = BlendControlColor(catAccent, clrCardBg, isDarkMode ? 0.80f : 0.88f);
                 Color pillInk = isOver
@@ -1106,7 +1349,7 @@ namespace PocketLog.Client
 
                 int rawPct = limit > 0
                     ? (int)Math.Round(spent * 100.0 / limit, MidpointRounding.AwayFromZero)
-                    : (spent > 0 ? 100 : 0);
+                    : 0;
                 string pctTxt = $"{rawPct}%";
                 var pctPill = new CategoryPercentPill
                 {
@@ -1121,11 +1364,11 @@ namespace PocketLog.Client
                 int pctPillW = Math.Max(34, TextRenderer.MeasureText(pctTxt, pctPill.Font, new Size(120, 24), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + 14);
                 pctPill.Width = pctPillW;
 
-                string spentFullText = $"Đã tiêu: {spent:N0}đ / {limit:N0}đ";
-                string spentCompactText = $"{spent:N0}đ / {limit:N0}đ";
+                string spentFullText = limit > 0 ? $"Đã tiêu: {spent:N0}đ / {limit:N0}đ" : $"Đã tiêu: {spent:N0}đ";
+                string spentCompactText = limit > 0 ? $"{spent:N0}đ / {limit:N0}đ" : $"{spent:N0}đ";
                 var lblSpent = MakeLabel(spentFullText, cInner.Left + 58, cInner.Top + 39, 8.2F, FontStyle.Bold, isOver ? clrRedDanger : pillInk, 170);
 
-                int pct = limit > 0 ? Math.Min(100, (int)Math.Round(spent * 100.0 / limit, MidpointRounding.AwayFromZero)) : (spent > 0 ? 100 : 0);
+                int pct = limit > 0 ? Math.Min(100, (int)Math.Round(spent * 100.0 / limit, MidpointRounding.AwayFromZero)) : 0;
                 Guna2ProgressBar prg = new Guna2ProgressBar
                 {
                     Location = new Point(cInner.Left + 12, cInner.Top + 78),
@@ -1138,17 +1381,43 @@ namespace PocketLog.Client
                     UseTransparentBackground = true
                 };
 
-                var txtLim = MakeTextBox(limit.ToString("N0"), "Hạn mức", cInner.Right - limBtnW - 12, cInner.Top + 14, limBtnW, 36, clrCardBg, true);
-                txtLim.TextAlign = HorizontalAlignment.Right;
+                var txtLim = MakeTextBox(limit > 0 ? limit.ToString("N0") : "", "Nhập số tiền", cInner.Right - limBtnW - 12, cInner.Top + 14, limBtnW, 36, clrCardBg, true);
+                txtLim.Font = FontRegular(8.5F);
+                txtLim.TextAlign = HorizontalAlignment.Left;
 
                 var btnSetLim = MakeBtn("Lưu hạn mức", cInner.Right - limBtnW - 12, cInner.Top + 56, limBtnW, 36, 12, clrSoftGreenBg, softTextInk, clrSoftGreenBorder, 1, 8.3F);
                 btnSetLim.HoverState.FillColor = clrPrimaryGreen;
                 btnSetLim.HoverState.ForeColor = Color.White;
                 btnSetLim.HoverState.BorderColor = clrPrimaryGreen;
+                btnSetLim.DisabledState.FillColor = BlendControlColor(clrSoftGreenBg, Color.Black, isDarkMode ? 0.14f : 0.05f);
+                btnSetLim.DisabledState.ForeColor = BlendControlColor(softTextInk, clrTextMuted, 0.45f);
+                btnSetLim.DisabledState.BorderColor = clrSoftGreenBorder;
+                btnSetLim.Enabled = false;
+                txtLim.TextChanged += (s, e) =>
+                {
+                    bool validChanged = int.TryParse(txtLim.Text.Replace(".", "").Replace(",", "").Trim(), out int parsed)
+                        && parsed > 0
+                        && parsed != limit;
+                    btnSetLim.Enabled = validChanged;
+                };
                 btnSetLim.Click += async (s, e) =>
                 {
                     if (int.TryParse(txtLim.Text.Replace(".", "").Replace(",", "").Trim(), out int nLim) && nLim > 0)
                     {
+                        int projectedTotal = CalculateTotalAllocatedCategoryBudget(catName, nLim);
+                        if (totalBudgetLimit > 0 && projectedTotal > totalBudgetLimit)
+                        {
+                            bool confirmed = await ShowBudgetOverflowWarningDialogAsync(
+                                "Cảnh báo vượt hạn mức tháng",
+                                $"Hạn mức mới cho {cleanCatName} ({nLim:N0}đ) sẽ làm tổng hạn mức các danh mục lên {projectedTotal:N0}đ, vượt quá hạn mức tháng ({totalBudgetLimit:N0}đ) {(projectedTotal - totalBudgetLimit):N0}đ.\n\nBạn vẫn muốn lưu hạn mức này chứ?");
+                            if (!confirmed)
+                            {
+                                txtLim.Text = limit > 0 ? limit.ToString("N0") : "";
+                                return;
+                            }
+                        }
+
+                        btnSetLim.Enabled = false;
                         categoryBudgets[catName] = nLim;
                         await SendPacketSafeAsync(TcpPacket.Create(PacketType.UPDATE_CATEGORY_BUDGET_REQ, new UpdateCategoryBudgetRequestDto
                         {
@@ -1254,8 +1523,8 @@ namespace PocketLog.Client
                     foreach (var cat in standardCategories)
                     {
                         int cSpent = CalculatePersonalSpentByCategory(cat.Key);
-                        int cLimit = categoryBudgets.ContainsKey(cat.Key) ? categoryBudgets[cat.Key] : 500000;
-                        string cState = cSpent > cLimit ? "Vượt hạn mức" : "Trong hạn mức";
+                        int cLimit = categoryBudgets.ContainsKey(cat.Key) ? categoryBudgets[cat.Key] : 0;
+                        string cState = (cLimit > 0 && cSpent > cLimit) ? "Vượt hạn mức" : "Trong hạn mức";
                         sb.AppendLine($"{CsvEsc(GetCategoryCleanName(cat.Key))},{cSpent},{cLimit},{CsvEsc(cState)}");
                     }
                     sb.AppendLine();

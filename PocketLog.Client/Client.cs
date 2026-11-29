@@ -33,6 +33,15 @@ namespace PocketLog.Client
             }
         }
 
+        private sealed class BufferedGunaPanel : Guna2Panel
+        {
+            public BufferedGunaPanel()
+            {
+                this.DoubleBuffered = true;
+                this.SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            }
+        }
+
         protected enum UiIcon
         {
             Brand, Feed, Camera, Wallet, Photo, Users, UserPlus,
@@ -170,7 +179,7 @@ namespace PocketLog.Client
         private int chatPeerId = 0;
         private string chatPeerName = "";
 
-        private int totalBudgetLimit = 3500000;
+        private int totalBudgetLimit = 0;
         private bool isUnpaidDropdownOpen = false;
         private int selectedSplitId = 0;
         private string activeTabName = "AUTH";
@@ -185,6 +194,16 @@ namespace PocketLog.Client
 
         protected const int DefaultColWidth = 560;
         protected const int MaxColWidth = 760;
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED: tránh nháy nền trắng khi đổi tab / vẽ lại control con
+                return cp;
+            }
+        }
 
         public Client()
         {
@@ -304,12 +323,12 @@ namespace PocketLog.Client
         private void InitializeDefaultBudgets()
         {
             categoryBudgets.Clear();
-            categoryBudgets["🍜 Đồ ăn/Thức uống"] = 1200000;
-            categoryBudgets["⛽ Xăng cộ"] = 300000;
-            categoryBudgets["👕 Quần áo"] = 500000;
-            categoryBudgets["🏠 Tiền trọ"] = 1500000;
-            categoryBudgets["🛒 Mua sắm"] = 400000;
-            categoryBudgets["📚 Học tập/Khác"] = 300000;
+            categoryBudgets["🍜 Đồ ăn/Thức uống"] = 0;
+            categoryBudgets["⛽ Xăng cộ"] = 0;
+            categoryBudgets["👕 Quần áo"] = 0;
+            categoryBudgets["🏠 Tiền trọ"] = 0;
+            categoryBudgets["🛒 Mua sắm"] = 0;
+            categoryBudgets["📚 Học tập/Khác"] = 0;
         }
 
         private void DisposeCachedImages()
@@ -1100,6 +1119,70 @@ namespace PocketLog.Client
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
 
+        [DllImport("user32.dll")]
+        private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+
+        private const int WM_SETREDRAW = 0x000B;
+        private const uint RDW_INVALIDATE = 0x0001;
+        private const uint RDW_ERASE = 0x0004;
+        private const uint RDW_ALLCHILDREN = 0x0080;
+        private const uint RDW_UPDATENOW = 0x0100;
+
+        private readonly HashSet<IntPtr> redrawSuspendedHandles = new HashSet<IntPtr>();
+
+        protected void RunWithoutRedraw(Control target, Action action, bool performLayout = true)
+        {
+            if (action == null) return;
+            if (target == null || target.IsDisposed)
+            {
+                action();
+                return;
+            }
+
+            if (!target.IsHandleCreated)
+            {
+                target.SuspendLayout();
+                try
+                {
+                    action();
+                }
+                finally
+                {
+                    target.ResumeLayout(performLayout);
+                }
+                return;
+            }
+
+            IntPtr handle = target.Handle;
+            bool acquired = redrawSuspendedHandles.Add(handle);
+            if (acquired)
+            {
+                SendMessage(handle, WM_SETREDRAW, 0, 0);
+            }
+            target.SuspendLayout();
+            try
+            {
+                action();
+            }
+            finally
+            {
+                target.ResumeLayout(performLayout);
+                if (acquired)
+                {
+                    redrawSuspendedHandles.Remove(handle);
+                    if (!target.IsDisposed && target.IsHandleCreated)
+                    {
+                        SendMessage(target.Handle, WM_SETREDRAW, 1, 0);
+                        RedrawWindow(
+                            target.Handle,
+                            IntPtr.Zero,
+                            IntPtr.Zero,
+                            RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+                    }
+                }
+            }
+        }
+
         private Guna2ControlBox btnWinMin, btnWinMax, btnWinClose;
         private Label lblBrand;
 
@@ -1242,12 +1325,13 @@ namespace PocketLog.Client
                 }
             };
 
-            pnlHeader = new Guna2Panel
+            pnlHeader = new BufferedGunaPanel
             {
                 Dock = DockStyle.Top,
                 Height = 58,
                 FillColor = clrCardBg,
-                UseTransparentBackground = true
+                BackColor = clrCardBg,
+                UseTransparentBackground = false
             };
             pnlHeaderDivider = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = clrBorderLight };
             pnlHeader.Controls.Add(pnlHeaderDivider);
@@ -1447,11 +1531,12 @@ namespace PocketLog.Client
             pnlBottomNav.Resize += (s, e) => LayoutBottomNavButtons();
             pnlBottomNav.Controls.AddRange(new Control[] { lblSplitModeHint, btnTabFeed, btnTabCamera, btnTabExpense });
 
-            pnlMainContainer = new Guna2Panel
+            pnlMainContainer = new BufferedGunaPanel
             {
                 Dock = DockStyle.Fill,
                 FillColor = clrAppBg,
-                UseTransparentBackground = true
+                BackColor = clrAppBg,
+                UseTransparentBackground = false
             };
 
             this.Controls.Add(pnlMainContainer);
@@ -1817,8 +1902,7 @@ namespace PocketLog.Client
             if (activeTabs.Count == 0) return;
             activeTabName = activeTabs[activeTabs.Count - 1];
 
-            pnlMainContainer.SuspendLayout();
-            try
+            RunWithoutRedraw(pnlMainContainer, () =>
             {
                 // Tháo các paneHost đang giữ ra khỏi container cũ trước khi Dispose container cũ
                 foreach (var keptHost in paneHosts.Values)
@@ -1882,11 +1966,7 @@ namespace PocketLog.Client
                 }
 
                 UpdateBottomTabIcons();
-            }
-            finally
-            {
-                pnlMainContainer.ResumeLayout(true);
-            }
+            });
         }
 
         protected void RefreshPaneContent(string tabKey)
@@ -1908,8 +1988,7 @@ namespace PocketLog.Client
                 cameraDraftRestore = null;
             }
 
-            host.SuspendLayout();
-            try
+            RunWithoutRedraw(host, () =>
             {
                 var oldChildren = host.Controls.Cast<Control>().ToList();
                 host.Controls.Clear();
@@ -1926,11 +2005,7 @@ namespace PocketLog.Client
                     freshScroll.SyncLayout();
                     freshScroll.SetScrollOffset(savedScrollY, animate: false);
                 }
-            }
-            finally
-            {
-                host.ResumeLayout(true);
-            }
+            });
         }
 
         protected void RefreshDataDrivenPanesOnSync()
@@ -2026,15 +2101,16 @@ namespace PocketLog.Client
         protected void SetMainScreen(Control screenContent)
         {
             screenContent.Dock = DockStyle.Fill;
-            pnlMainContainer.SuspendLayout();
-            var oldControls = pnlMainContainer.Controls.Cast<Control>().ToList();
-            pnlMainContainer.Controls.Clear();
-            foreach (var oldCtrl in oldControls)
+            RunWithoutRedraw(pnlMainContainer, () =>
             {
-                try { oldCtrl.Dispose(); } catch { }
-            }
-            pnlMainContainer.Controls.Add(screenContent);
-            pnlMainContainer.ResumeLayout(true);
+                var oldControls = pnlMainContainer.Controls.Cast<Control>().ToList();
+                pnlMainContainer.Controls.Clear();
+                foreach (var oldCtrl in oldControls)
+                {
+                    try { oldCtrl.Dispose(); } catch { }
+                }
+                pnlMainContainer.Controls.Add(screenContent);
+            });
         }
     }
 }

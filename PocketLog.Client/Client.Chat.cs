@@ -423,8 +423,7 @@ namespace PocketLog.Client
         {
             if (chatBubbleHost == null || chatBubbleHost.IsDisposed) return;
 
-            chatBubbleHost.SuspendLayout();
-            try
+            RunWithoutRedraw(chatBubbleHost, () =>
             {
                 var old = chatBubbleHost.Controls.Cast<Control>().ToList();
                 chatBubbleHost.Controls.Clear();
@@ -454,11 +453,7 @@ namespace PocketLog.Client
                     }
                     chatBubbleHost.Height = Math.Max(chatScrollPanel?.Height ?? 200, chatNextBubbleY + 14);
                 }
-            }
-            finally
-            {
-                chatBubbleHost.ResumeLayout(false);
-            }
+            }, performLayout: false);
             chatScrollPanel?.SyncLayout();
         }
 

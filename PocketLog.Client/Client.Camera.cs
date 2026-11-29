@@ -996,58 +996,61 @@ namespace PocketLog.Client
                 if (flowFriends.IsDisposed) return;
                 taggedFriendNames.RemoveWhere(name => !myFriends.Any(f => f.Name == name));
 
-                var oldChips = flowFriends.Controls.Cast<Control>().ToList();
-                flowFriends.Controls.Clear();
-                foreach (var oc in oldChips) { try { oc.Dispose(); } catch { } }
-
-                int maxChipW = Math.Max(140, (flowFriends.ClientSize.Width > 40 ? flowFriends.ClientSize.Width : pnlFriendBox.Width - 16) - 28);
-
-                if (myFriends.Count == 0)
+                RunWithoutRedraw(flowFriends, () =>
                 {
-                    string hintTxt = "+ Chưa có bạn bè • Bấm để kết bạn";
-                    int hintW = Math.Clamp(MeasurePillBtnWidth(hintTxt, 8.2F, 14), 200, maxChipW);
-                    var btnHintAddFriend = MakeBtn(hintTxt, 4, 3, hintW, 28, 14, clrCardBg, accentInk, clrSoftGreenBorder, 1, 8.2F);
-                    btnHintAddFriend.Margin = new Padding(3, 2, 3, 2);
-                    btnHintAddFriend.Click += (s, e) => OpenFriendsDrawer();
-                    flowFriends.Controls.Add(btnHintAddFriend);
-                }
-                else
-                {
-                    foreach (var f in myFriends)
+                    var oldChips = flowFriends.Controls.Cast<Control>().ToList();
+                    flowFriends.Controls.Clear();
+                    foreach (var oc in oldChips) { try { oc.Dispose(); } catch { } }
+
+                    int maxChipW = Math.Max(140, (flowFriends.ClientSize.Width > 40 ? flowFriends.ClientSize.Width : pnlFriendBox.Width - 16) - 28);
+
+                    if (myFriends.Count == 0)
                     {
-                        bool alreadyTagged = taggedFriendNames.Contains(f.Name);
-                        int chipW = Math.Clamp(MeasurePillBtnWidth($"✓ {f.Name}", 8.2F, 14), 94, maxChipW);
-                        var fBtn = MakeBtn(
-                            alreadyTagged ? $"✓ {f.Name}" : $"+ {f.Name}",
-                            0, 0, chipW, 28, 14,
-                            alreadyTagged ? clrPrimaryGreen : clrCardBg,
-                            alreadyTagged ? Color.White : clrTextMain,
-                            alreadyTagged ? clrPrimaryGreen : clrBorderLight,
-                            1, 8.2F);
-                        fBtn.Margin = new Padding(3, 2, 3, 2);
-                        fBtn.Click += (s, e) =>
-                        {
-                            if (taggedFriendNames.Contains(f.Name))
-                            {
-                                taggedFriendNames.Remove(f.Name);
-                                fBtn.Text = $"+ {f.Name}";
-                                fBtn.FillColor = clrCardBg;
-                                fBtn.ForeColor = clrTextMain;
-                                fBtn.BorderColor = clrBorderLight;
-                            }
-                            else
-                            {
-                                taggedFriendNames.Add(f.Name);
-                                fBtn.Text = $"✓ {f.Name}";
-                                fBtn.FillColor = clrPrimaryGreen;
-                                fBtn.ForeColor = Color.White;
-                                fBtn.BorderColor = clrPrimaryGreen;
-                            }
-                            updatePreview();
-                        };
-                        flowFriends.Controls.Add(fBtn);
+                        string hintTxt = "+ Chưa có bạn bè • Bấm để kết bạn";
+                        int hintW = Math.Clamp(MeasurePillBtnWidth(hintTxt, 8.2F, 14), 200, maxChipW);
+                        var btnHintAddFriend = MakeBtn(hintTxt, 4, 3, hintW, 28, 14, clrCardBg, accentInk, clrSoftGreenBorder, 1, 8.2F);
+                        btnHintAddFriend.Margin = new Padding(3, 2, 3, 2);
+                        btnHintAddFriend.Click += (s, e) => OpenFriendsDrawer();
+                        flowFriends.Controls.Add(btnHintAddFriend);
                     }
-                }
+                    else
+                    {
+                        foreach (var f in myFriends)
+                        {
+                            bool alreadyTagged = taggedFriendNames.Contains(f.Name);
+                            int chipW = Math.Clamp(MeasurePillBtnWidth($"✓ {f.Name}", 8.2F, 14), 94, maxChipW);
+                            var fBtn = MakeBtn(
+                                alreadyTagged ? $"✓ {f.Name}" : $"+ {f.Name}",
+                                0, 0, chipW, 28, 14,
+                                alreadyTagged ? clrPrimaryGreen : clrCardBg,
+                                alreadyTagged ? Color.White : clrTextMain,
+                                alreadyTagged ? clrPrimaryGreen : clrBorderLight,
+                                1, 8.2F);
+                            fBtn.Margin = new Padding(3, 2, 3, 2);
+                            fBtn.Click += (s, e) =>
+                            {
+                                if (taggedFriendNames.Contains(f.Name))
+                                {
+                                    taggedFriendNames.Remove(f.Name);
+                                    fBtn.Text = $"+ {f.Name}";
+                                    fBtn.FillColor = clrCardBg;
+                                    fBtn.ForeColor = clrTextMain;
+                                    fBtn.BorderColor = clrBorderLight;
+                                }
+                                else
+                                {
+                                    taggedFriendNames.Add(f.Name);
+                                    fBtn.Text = $"✓ {f.Name}";
+                                    fBtn.FillColor = clrPrimaryGreen;
+                                    fBtn.ForeColor = Color.White;
+                                    fBtn.BorderColor = clrPrimaryGreen;
+                                }
+                                updatePreview();
+                            };
+                            flowFriends.Controls.Add(fBtn);
+                        }
+                    }
+                });
                 updatePreview();
             };
 

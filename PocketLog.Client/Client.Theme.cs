@@ -278,6 +278,7 @@ namespace PocketLog.Client
             if (pnlHeader != null && !pnlHeader.IsDisposed)
             {
                 pnlHeader.FillColor = clrCardBg;
+                pnlHeader.BackColor = clrCardBg;
             }
             if (pnlHeaderDivider != null && !pnlHeaderDivider.IsDisposed)
             {

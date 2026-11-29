@@ -211,11 +211,13 @@ namespace PocketLog.Client
         private void RenderFriendsDrawerContent(string keyword)
         {
             currentFriendsSearchKeyword = keyword ?? "";
-            var oldCtrls = pnlFriendsDrawer.Controls.Cast<Control>().ToList();
-            pnlFriendsDrawer.Controls.Clear();
-            foreach (var oc in oldCtrls) { try { oc.Dispose(); } catch { } }
-            int dw = pnlFriendsDrawer.Width;
-            lastRenderedDrawerW = dw;
+            RunWithoutRedraw(pnlFriendsDrawer, () =>
+            {
+                var oldCtrls = pnlFriendsDrawer.Controls.Cast<Control>().ToList();
+                pnlFriendsDrawer.Controls.Clear();
+                foreach (var oc in oldCtrls) { try { oc.Dispose(); } catch { } }
+                int dw = pnlFriendsDrawer.Width;
+                lastRenderedDrawerW = dw;
 
             pnlFriendsDrawer.FillColor = clrCardBg;
             pnlFriendsDrawer.BorderColor = clrBorderLight;
@@ -281,8 +283,7 @@ namespace PocketLog.Client
                 listScroll.SyncLayout();
                 int rowW = Math.Max(220, listScroll.ContentHost.Width);
                 int labelW = Math.Max(180, rowW - 8);
-                listScroll.ContentHost.SuspendLayout();
-                try
+                RunWithoutRedraw(listScroll.ContentHost, () =>
                 {
                     var prevRows = listScroll.ContentHost.Controls.Cast<Control>().ToList();
                     listScroll.ContentHost.Controls.Clear();
@@ -364,11 +365,7 @@ namespace PocketLog.Client
                     }
 
                     listScroll.ContentHost.Height = y + 20;
-                }
-                finally
-                {
-                    listScroll.ContentHost.ResumeLayout(false);
-                }
+                }, performLayout: false);
                 listScroll.SyncLayout();
                 listScroll.SetScrollOffset(0, animate: false);
             };
@@ -391,6 +388,7 @@ namespace PocketLog.Client
             btnClose.BringToFront();
             btnAddNew.BringToFront();
             pnlDrawerBackdrop?.Invalidate();
+            });
         }
 
         /// <summary>Card hiển thị một lời mời kết bạn đến với nút Chấp nhận / Từ chối.</summary>
