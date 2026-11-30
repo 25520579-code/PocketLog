@@ -70,7 +70,7 @@ namespace PocketLog.Client
                 BorderRadius = 18,
                 ResizeForm = false,
                 DragForm = false,
-                HasFormShadow = true
+                HasFormShadow = false
             };
 
             var card = new Guna2Panel
@@ -187,8 +187,10 @@ namespace PocketLog.Client
                 lastUserMenuClosedUtc = DateTime.UtcNow;
                 if (ReferenceEquals(activeUserMenuPopup, popup))
                     activeUserMenuPopup = null;
+            };
+            popup.Disposed += (s, e) =>
+            {
                 try { borderless.Dispose(); } catch { }
-                try { popup.Dispose(); } catch { }
             };
 
             activeUserMenuPopup = popup;
@@ -322,7 +324,7 @@ namespace PocketLog.Client
                 BorderRadius = 24,
                 ResizeForm = false,
                 DragForm = false,
-                HasFormShadow = true
+                HasFormShadow = false
             };
 
             var card = new Guna2Panel
@@ -466,7 +468,7 @@ namespace PocketLog.Client
                 BorderRadius = 24,
                 ResizeForm = false,
                 DragForm = false,
-                HasFormShadow = true
+                HasFormShadow = false
             };
 
             var card = new Guna2Panel

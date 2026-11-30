@@ -365,6 +365,32 @@ namespace PocketLog.Server.Linux
                             break;
                         }
 
+                    case PacketType.DELETE_POST_REQ:
+                        {
+                            var req = packet.GetPayload<DeletePostRequestDto>();
+                            if (req == null) break;
+                            req.UserId = connectedClients[client];
+                            if (store.DeletePost(req))
+                            {
+                                Log($"🗑 User#{req.UserId} đã xóa bài viết #{req.PostId}");
+                                await BroadcastRefreshToAllClientsAsync();
+                            }
+                            break;
+                        }
+
+                    case PacketType.RESET_EXPENSE_REQ:
+                        {
+                            var req = packet.GetPayload<ResetExpenseRequestDto>();
+                            if (req == null) break;
+                            req.UserId = connectedClients[client];
+                            store.ResetUserExpenses(req);
+                            Log($"🔄 User#{req.UserId} đã reset chu kỳ chi tiêu tháng");
+                            var onlineSet = connectedClients.Values.Where(id => id > 0).ToHashSet();
+                            var syncData = store.BuildSyncDataForUser(req.UserId, onlineSet);
+                            await SendToClientSafeAsync(client, TcpPacket.Create(PacketType.SYNC_RES, syncData));
+                            break;
+                        }
+
                     default:
                         Log($"⚠ Gói tin không được hỗ trợ: {packet.Type}");
                         break;

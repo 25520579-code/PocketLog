@@ -9,7 +9,7 @@ namespace PocketLog.Shared
         public string Password { get; set; } = "";
         public string FullName { get; set; } = "";
         public bool IsRegister { get; set; }
-        public int InitialBudget { get; set; } = 3500000;
+        public int InitialBudget { get; set; } = 0;
     }
 
     public class LoginResponseDto
@@ -65,6 +65,7 @@ namespace PocketLog.Shared
         public bool IsLikedByMe { get; set; }
         public List<string> LikedByNames { get; set; } = new List<string>();
         public string AuthorAvatarBase64 { get; set; } = "";
+        public bool CountsInCurrentCycle { get; set; } = true;
     }
 
     // 4. Gói tin Chia tiền hóa đơn (SplitBills)
@@ -86,6 +87,7 @@ namespace PocketLog.Shared
         public bool IsPaid { get; set; }
         public string ProofImageBase64 { get; set; } = "";
         public string StatusNote { get; set; } = "";
+        public bool CountsInCurrentCycle { get; set; } = true;
     }
 
     public class UploadProofRequestDto
@@ -183,11 +185,24 @@ namespace PocketLog.Shared
         public string AvatarBase64 { get; set; } = "";
     }
 
+    public class DeletePostRequestDto
+    {
+        public int PostId { get; set; }
+        public int UserId { get; set; }
+    }
+
+    public class ResetExpenseRequestDto
+    {
+        public int UserId { get; set; }
+    }
+
     public class SyncDataResponseDto
     {
         public string MyFullName { get; set; } = "";
         public string MyUsername { get; set; } = "";
         public string MyAvatarBase64 { get; set; } = "";
+        public string CurrentMonthLabel { get; set; } = "";
+        public string ExpenseResetAt { get; set; } = "";
         public int MonthlyBudget { get; set; }
         public Dictionary<string, int> CategoryBudgets { get; set; } = new Dictionary<string, int>();
         public List<FriendDto> MyFriends { get; set; } = new List<FriendDto>();

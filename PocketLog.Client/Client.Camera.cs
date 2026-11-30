@@ -1007,6 +1007,8 @@ namespace PocketLog.Client
             resetExpenseTagAfterPhotoPicked = () =>
             {
                 selectedCategory = null;
+                txtNoteTop.Text = "";
+                txtAmountNum.Text = "";
                 refreshCategoryStyles();
                 UpdateNotePlaceholderForCategory(null);
                 updatePreview();

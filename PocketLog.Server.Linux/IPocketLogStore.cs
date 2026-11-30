@@ -22,6 +22,8 @@ namespace PocketLog.Server.Linux
         ChatMessageDto? SaveChatMessage(SendChatRequestDto? req);
         void MarkChatRead(MarkChatReadRequestDto? req);
         UpdateProfileResponseDto UpdateUserProfile(UpdateProfileRequestDto? req);
+        bool DeletePost(DeletePostRequestDto? req);
+        void ResetUserExpenses(ResetExpenseRequestDto? req);
     }
 
     public static class ServerCommon

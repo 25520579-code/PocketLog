@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS Users (
     Username TEXT NOT NULL UNIQUE,
     PasswordHash TEXT NOT NULL,
     FullName TEXT NOT NULL,
-    MonthlyBudget INTEGER DEFAULT 3500000,
+    MonthlyBudget INTEGER DEFAULT 0,
     AvatarPath TEXT NULL
 );
 CREATE TABLE IF NOT EXISTS Friendships (
@@ -141,23 +141,30 @@ CREATE TABLE IF NOT EXISTS PostTags (
                 cmd.ExecuteNonQuery();
 
                 bool hasAvatarPath = false;
+                bool hasExpenseResetAt = false;
                 using (var colCmd = conn.CreateCommand())
                 {
                     colCmd.CommandText = "PRAGMA table_info(Users);";
                     using var r = colCmd.ExecuteReader();
                     while (r.Read())
                     {
-                        if (string.Equals(r["name"]?.ToString(), "AvatarPath", StringComparison.OrdinalIgnoreCase))
-                        {
+                        string colName = r["name"]?.ToString() ?? "";
+                        if (string.Equals(colName, "AvatarPath", StringComparison.OrdinalIgnoreCase))
                             hasAvatarPath = true;
-                            break;
-                        }
+                        else if (string.Equals(colName, "ExpenseResetAt", StringComparison.OrdinalIgnoreCase))
+                            hasExpenseResetAt = true;
                     }
                 }
                 if (!hasAvatarPath)
                 {
                     using var alterCmd = conn.CreateCommand();
                     alterCmd.CommandText = "ALTER TABLE Users ADD COLUMN AvatarPath TEXT NULL;";
+                    alterCmd.ExecuteNonQuery();
+                }
+                if (!hasExpenseResetAt)
+                {
+                    using var alterCmd = conn.CreateCommand();
+                    alterCmd.CommandText = "ALTER TABLE Users ADD COLUMN ExpenseResetAt TEXT NULL;";
                     alterCmd.ExecuteNonQuery();
                 }
             }
@@ -221,12 +228,10 @@ CREATE TABLE IF NOT EXISTS PostTags (
                 else
                 {
                     using var cmd = conn.CreateCommand();
-                    cmd.CommandText = @"SELECT UserID, Username, FullName, IFNULL(MonthlyBudget, 3500000), PasswordHash, IFNULL(AvatarPath, '')
+                    cmd.CommandText = @"SELECT UserID, Username, FullName, IFNULL(MonthlyBudget, 0), PasswordHash, IFNULL(AvatarPath, '')
                                         FROM Users
-                                        WHERE VN_LOWER(Username) = @u OR VN_LOWER(Username) = @raw OR VN_LOWER(FullName) = @raw
-                                        ORDER BY CASE WHEN VN_LOWER(Username) = @u THEN 0
-                                                      WHEN VN_LOWER(Username) = @raw THEN 1
-                                                      ELSE 2 END, UserID
+                                        WHERE VN_LOWER(Username) = @u OR VN_LOWER(Username) = @raw
+                                        ORDER BY CASE WHEN VN_LOWER(Username) = @u THEN 0 ELSE 1 END, UserID
                                         LIMIT 1";
                     cmd.Parameters.AddWithValue("@u", cleanUsername);
                     cmd.Parameters.AddWithValue("@raw", rawLower);
@@ -284,18 +289,27 @@ CREATE TABLE IF NOT EXISTS PostTags (
             }
 
             using var conn = OpenConnection();
+            DateTime nowVn = ServerCommon.NowVn();
+            res.CurrentMonthLabel = $"Tháng {nowVn.Month}/{nowVn.Year}";
+            DateTime? expenseResetDt = null;
 
             using (var cmdB = conn.CreateCommand())
             {
-                cmdB.CommandText = "SELECT Username, FullName, IFNULL(MonthlyBudget, 3500000), IFNULL(AvatarPath, '') FROM Users WHERE UserID = @uid";
+                cmdB.CommandText = "SELECT Username, FullName, IFNULL(MonthlyBudget, 0), IFNULL(AvatarPath, ''), IFNULL(ExpenseResetAt, '') FROM Users WHERE UserID = @uid";
                 cmdB.Parameters.AddWithValue("@uid", userId);
                 using var r = cmdB.ExecuteReader();
                 if (r.Read())
                 {
                     res.MyUsername = r.IsDBNull(0) ? "" : r.GetString(0);
                     res.MyFullName = (r.IsDBNull(1) ? "" : r.GetString(1)).Replace(" (Bạn)", "").Trim();
-                    res.MonthlyBudget = r.IsDBNull(2) ? 3500000 : r.GetInt32(2);
+                    res.MonthlyBudget = r.IsDBNull(2) ? 0 : r.GetInt32(2);
                     res.MyAvatarBase64 = ResolveAvatarBase64(userId, r.IsDBNull(3) ? "" : r.GetString(3));
+                    string rawReset = r.IsDBNull(4) ? "" : r.GetString(4);
+                    if (!string.IsNullOrWhiteSpace(rawReset) && DateTime.TryParse(rawReset, out DateTime parsedReset))
+                    {
+                        expenseResetDt = parsedReset;
+                        res.ExpenseResetAt = parsedReset.ToString("HH:mm dd/MM/yyyy");
+                    }
                 }
             }
 
@@ -408,6 +422,9 @@ CREATE TABLE IF NOT EXISTS PostTags (
                     string authorName = r.GetString(2).Replace(" (Bạn)", "").Trim();
                     string authorAvatarB64 = ResolveAvatarBase64(authorId, r.IsDBNull(10) ? "" : r.GetString(10));
 
+                    bool inCycle = createdAt.Year == nowVn.Year && createdAt.Month == nowVn.Month &&
+                                   (!expenseResetDt.HasValue || createdAt > expenseResetDt.Value);
+
                     res.Posts.Add(new PostDto
                     {
                         PostId = postId,
@@ -421,7 +438,8 @@ CREATE TABLE IF NOT EXISTS PostTags (
                         Amount = r.IsDBNull(6) ? 0 : r.GetInt32(6),
                         Time = createdAt.ToString("HH:mm dd/MM"),
                         NoteTop = r.IsDBNull(8) ? "" : r.GetString(8),
-                        Category = r.IsDBNull(9) ? "🍜 Đồ ăn/Thức uống" : r.GetString(9)
+                        Category = r.IsDBNull(9) ? "🍜 Đồ ăn/Thức uống" : r.GetString(9),
+                        CountsInCurrentCycle = inCycle
                     });
                 }
             }
@@ -487,6 +505,9 @@ CREATE TABLE IF NOT EXISTS PostTags (
                     string credName = r.GetString(3).Replace(" (Bạn)", "").Trim();
                     string debtName = r.GetString(5).Replace(" (Bạn)", "").Trim();
 
+                    bool inCycle = created.Year == nowVn.Year && created.Month == nowVn.Month &&
+                                   (!expenseResetDt.HasValue || created > expenseResetDt.Value);
+
                     res.SplitBills.Add(new SplitBillDto
                     {
                         SplitId = r.GetInt32(0),
@@ -504,7 +525,8 @@ CREATE TABLE IF NOT EXISTS PostTags (
                         IsSentProof = !string.IsNullOrEmpty(proofPath),
                         ProofImageBase64 = ServerCommon.ReadImageFileAsBase64(storageFolder, proofPath),
                         StatusNote = r.IsDBNull(12) ? "" : r.GetString(12),
-                        Time = created.ToString("HH:mm dd/MM")
+                        Time = created.ToString("HH:mm dd/MM"),
+                        CountsInCurrentCycle = inCycle
                     });
                 }
             }
@@ -542,7 +564,7 @@ CREATE TABLE IF NOT EXISTS PostTags (
         public void SaveNewPost(PostDto dto)
         {
             string savedFileName = ServerCommon.SaveBase64ToImageFile(storageFolder, dto.ImageBase64, "post");
-            string nowIso = ServerCommon.NowVn().ToString("yyyy-MM-dd HH:mm:ss");
+            string nowIso = ServerCommon.NowVn().ToString("yyyy-MM-dd HH:mm:ss.fff");
             int safeAmount = dto.HasTag ? Math.Max(0, dto.Amount) : 0;
 
             lock (writeLock)
@@ -857,7 +879,7 @@ CREATE TABLE IF NOT EXISTS PostTags (
                 using var conn = OpenConnection();
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = "UPDATE Users SET MonthlyBudget = @b WHERE UserID = @uid";
-                cmd.Parameters.AddWithValue("@b", req.NewMonthlyBudget);
+                cmd.Parameters.AddWithValue("@b", Math.Max(0, req.NewMonthlyBudget));
                 cmd.Parameters.AddWithValue("@uid", req.UserId);
                 cmd.ExecuteNonQuery();
             }
@@ -865,18 +887,28 @@ CREATE TABLE IF NOT EXISTS PostTags (
 
         public void UpdateCategoryBudget(UpdateCategoryBudgetRequestDto? req)
         {
-            if (req == null || string.IsNullOrWhiteSpace(req.Category) || req.NewLimit <= 0) return;
+            if (req == null || string.IsNullOrWhiteSpace(req.Category) || req.NewLimit < 0) return;
             lock (writeLock)
             {
                 using var conn = OpenConnection();
                 using var cmd = conn.CreateCommand();
-                cmd.CommandText = @"INSERT INTO UserCategoryBudgets (UserID, Category, BudgetLimit)
-                                    VALUES (@uid, @cat, @lim)
-                                    ON CONFLICT(UserID, Category) DO UPDATE SET BudgetLimit = excluded.BudgetLimit";
-                cmd.Parameters.AddWithValue("@uid", req.UserId);
-                cmd.Parameters.AddWithValue("@cat", req.Category);
-                cmd.Parameters.AddWithValue("@lim", req.NewLimit);
-                cmd.ExecuteNonQuery();
+                if (req.NewLimit == 0)
+                {
+                    cmd.CommandText = "DELETE FROM UserCategoryBudgets WHERE UserID = @uid AND Category = @cat";
+                    cmd.Parameters.AddWithValue("@uid", req.UserId);
+                    cmd.Parameters.AddWithValue("@cat", req.Category);
+                    cmd.ExecuteNonQuery();
+                }
+                else
+                {
+                    cmd.CommandText = @"INSERT INTO UserCategoryBudgets (UserID, Category, BudgetLimit)
+                                        VALUES (@uid, @cat, @lim)
+                                        ON CONFLICT(UserID, Category) DO UPDATE SET BudgetLimit = excluded.BudgetLimit";
+                    cmd.Parameters.AddWithValue("@uid", req.UserId);
+                    cmd.Parameters.AddWithValue("@cat", req.Category);
+                    cmd.Parameters.AddWithValue("@lim", req.NewLimit);
+                    cmd.ExecuteNonQuery();
+                }
             }
         }
 
@@ -1006,6 +1038,73 @@ CREATE TABLE IF NOT EXISTS PostTags (
                     FullName = nextFullName,
                     AvatarBase64 = string.IsNullOrEmpty(nextAvatarPath) ? "" : ServerCommon.ReadImageFileAsBase64(storageFolder, nextAvatarPath)
                 };
+            }
+        }
+
+        public bool DeletePost(DeletePostRequestDto? req)
+        {
+            if (req == null || req.PostId <= 0 || req.UserId <= 0) return false;
+            lock (writeLock)
+            {
+                using var conn = OpenConnection();
+                string imgPath = "";
+                using (var chk = conn.CreateCommand())
+                {
+                    chk.CommandText = "SELECT IFNULL(ImagePath, '') FROM ExpensePosts WHERE PostID = @pid AND UserID = @uid";
+                    chk.Parameters.AddWithValue("@pid", req.PostId);
+                    chk.Parameters.AddWithValue("@uid", req.UserId);
+                    object? val = chk.ExecuteScalar();
+                    if (val == null || val == DBNull.Value) return false;
+                    imgPath = val.ToString() ?? "";
+                }
+
+                var proofPaths = new List<string>();
+                using (var pCmd = conn.CreateCommand())
+                {
+                    pCmd.CommandText = "SELECT IFNULL(ProofImagePath, '') FROM SplitBills WHERE PostID = @pid AND IFNULL(ProofImagePath, '') <> ''";
+                    pCmd.Parameters.AddWithValue("@pid", req.PostId);
+                    using var r = pCmd.ExecuteReader();
+                    while (r.Read()) proofPaths.Add(r.GetString(0));
+                }
+
+                using var tx = conn.BeginTransaction();
+                foreach (string sql in new[]
+                {
+                    "DELETE FROM PostLikes WHERE PostID = @pid",
+                    "DELETE FROM PostTags WHERE PostID = @pid",
+                    "DELETE FROM SplitBills WHERE PostID = @pid",
+                    "DELETE FROM ExpenseItems WHERE PostID = @pid",
+                    "DELETE FROM ExpensePosts WHERE PostID = @pid AND UserID = @uid"
+                })
+                {
+                    using var del = conn.CreateCommand();
+                    del.Transaction = tx;
+                    del.CommandText = sql;
+                    del.Parameters.AddWithValue("@pid", req.PostId);
+                    del.Parameters.AddWithValue("@uid", req.UserId);
+                    del.ExecuteNonQuery();
+                }
+                tx.Commit();
+
+                if (!string.IsNullOrEmpty(imgPath))
+                    ServerCommon.DeleteImageFileIfExists(storageFolder, imgPath);
+                foreach (string proof in proofPaths)
+                    ServerCommon.DeleteImageFileIfExists(storageFolder, proof);
+                return true;
+            }
+        }
+
+        public void ResetUserExpenses(ResetExpenseRequestDto? req)
+        {
+            if (req == null || req.UserId <= 0) return;
+            lock (writeLock)
+            {
+                using var conn = OpenConnection();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "UPDATE Users SET ExpenseResetAt = @now WHERE UserID = @uid";
+                cmd.Parameters.AddWithValue("@now", ServerCommon.NowVn().ToString("yyyy-MM-dd HH:mm:ss.fff"));
+                cmd.Parameters.AddWithValue("@uid", req.UserId);
+                cmd.ExecuteNonQuery();
             }
         }
 

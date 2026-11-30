@@ -2047,12 +2047,28 @@ namespace PocketLog.Client
             private readonly List<BudgetSlice> slices = new List<BudgetSlice>();
             private int totalSpent;
             private int totalLimit;
+            private string monthLabel = $"Tháng {DateTime.Now.Month}/{DateTime.Now.Year}";
             private Rectangle donutBounds = Rectangle.Empty;
 
             public int UsedPercent { get; private set; }
             public bool IsOverBudget { get; private set; }
             public Rectangle DonutBounds => donutBounds;
             public int PreferredHeight => GetRequiredHeight(Width);
+            public string MonthLabel
+            {
+                get => monthLabel;
+                set
+                {
+                    string next = string.IsNullOrWhiteSpace(value)
+                        ? $"Tháng {DateTime.Now.Month}/{DateTime.Now.Year}"
+                        : value.Trim();
+                    if (!string.Equals(monthLabel, next, StringComparison.Ordinal))
+                    {
+                        monthLabel = next;
+                        Invalidate();
+                    }
+                }
+            }
 
             public BudgetDonutCard() : this(null)
             {
@@ -2197,7 +2213,8 @@ namespace PocketLog.Client
 
                 TextFormatFlags eyebrowFlags = (isNarrow ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left)
                     | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
-                TextRenderer.DrawText(g, "NGÂN SÁCH THÁNG NÀY", fEyebrow, new Rectangle(4, 2, Math.Max(40, w - 8), 18), eyebrowClr, eyebrowFlags);
+                string eyebrowText = $"CHI TIÊU {monthLabel.ToUpperInvariant()}";
+                TextRenderer.DrawText(g, eyebrowText, fEyebrow, new Rectangle(4, 2, Math.Max(40, w - 8), 18), eyebrowClr, eyebrowFlags);
 
                 // --- Donut Ring ---
                 PaintDonutRing(g, p, dark, fCenterSub);

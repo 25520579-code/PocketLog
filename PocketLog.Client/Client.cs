@@ -50,7 +50,7 @@ namespace PocketLog.Client
             ChevronDown, ChevronUp, ChevronLeft,
             Moon, Sun, Eye, EyeOff,
             Heart, HeartFilled, ArrowRight, Chat,
-            Edit, IdBadge
+            Edit, IdBadge, Trash, Reset
         }
 
         private Guna2BorderlessForm borderlessForm;
@@ -147,6 +147,7 @@ namespace PocketLog.Client
             public Color PhotoBg { get; set; }
             public Image CustomImage { get; set; }
             public Image AuthorAvatarImage { get; set; }
+            public bool CountsInCurrentCycle { get; set; } = true;
         }
 
         public class TaggedDebtItem
@@ -167,6 +168,7 @@ namespace PocketLog.Client
             public bool IsConfirmedPaid { get; set; }
             public Image ProofImage { get; set; }
             public string StatusNote { get; set; } = "";
+            public bool CountsInCurrentCycle { get; set; } = true;
         }
 
         private readonly List<FriendUser> myFriends = new List<FriendUser>();
@@ -188,6 +190,8 @@ namespace PocketLog.Client
         private string chatPeerName = "";
 
         private int totalBudgetLimit = 0;
+        private string currentMonthLabel = $"Tháng {DateTime.Now.Month}/{DateTime.Now.Year}";
+        private string currentExpenseResetAt = "";
         private bool isUnpaidDropdownOpen = false;
         private int selectedSplitId = 0;
         private string activeTabName = "AUTH";
@@ -987,6 +991,26 @@ namespace PocketLog.Client
                         g.DrawArc(p, s * 0.19f, s * 0.55f, s * 0.26f, s * 0.20f, 180, 180);
                         g.DrawLine(p, s * 0.53f, s * 0.40f, s * 0.77f, s * 0.40f);
                         g.DrawLine(p, s * 0.53f, s * 0.56f, s * 0.72f, s * 0.56f);
+                        break;
+
+                    case UiIcon.Trash:
+                        g.DrawLine(p, s * 0.20f, s * 0.28f, s * 0.80f, s * 0.28f);
+                        DrawRoundedRect(g, p, s * 0.37f, s * 0.15f, s * 0.26f, s * 0.13f, s * 0.04f);
+                        g.DrawPolygon(p, new[]
+                        {
+                            new PointF(s * 0.27f, s * 0.28f),
+                            new PointF(s * 0.73f, s * 0.28f),
+                            new PointF(s * 0.68f, s * 0.84f),
+                            new PointF(s * 0.32f, s * 0.84f)
+                        });
+                        g.DrawLine(p, s * 0.43f, s * 0.42f, s * 0.44f, s * 0.72f);
+                        g.DrawLine(p, s * 0.57f, s * 0.42f, s * 0.56f, s * 0.72f);
+                        break;
+
+                    case UiIcon.Reset:
+                        g.DrawArc(p, s * 0.18f, s * 0.18f, s * 0.64f, s * 0.64f, -35, 290);
+                        g.DrawLine(p, s * 0.76f, s * 0.18f, s * 0.78f, s * 0.38f);
+                        g.DrawLine(p, s * 0.58f, s * 0.36f, s * 0.78f, s * 0.38f);
                         break;
 
                     default:

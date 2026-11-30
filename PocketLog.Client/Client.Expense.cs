@@ -334,7 +334,7 @@ namespace PocketLog.Client
         private int CalculatePersonalSpentByCategory(string categoryName)
         {
             int myPostsShare = 0;
-            foreach (var p in posts.Where(p => p.IsMine && p.HasTag && p.Category == categoryName))
+            foreach (var p in posts.Where(p => p.IsMine && p.HasTag && p.CountsInCurrentCycle && p.Category == categoryName))
             {
                 int friendsShare = taggedDebts
                     .Where(d => d.PostId == p.PostId && d.CreditorId == currentUserId)
@@ -343,7 +343,7 @@ namespace PocketLog.Client
             }
 
             int taggedAsDebtorShare = taggedDebts
-                .Where(d => d.DebtorId == currentUserId && d.Category == categoryName)
+                .Where(d => d.DebtorId == currentUserId && d.CountsInCurrentCycle && d.Category == categoryName)
                 .Sum(d => d.MyShare);
 
             return myPostsShare + taggedAsDebtorShare;
@@ -352,7 +352,7 @@ namespace PocketLog.Client
         private int CalculateTotalPersonalSpent()
         {
             int myPostsShare = 0;
-            foreach (var p in posts.Where(p => p.IsMine && p.HasTag))
+            foreach (var p in posts.Where(p => p.IsMine && p.HasTag && p.CountsInCurrentCycle))
             {
                 int friendsShare = taggedDebts
                     .Where(d => d.PostId == p.PostId && d.CreditorId == currentUserId)
@@ -361,7 +361,7 @@ namespace PocketLog.Client
             }
 
             int taggedAsDebtorShare = taggedDebts
-                .Where(d => d.DebtorId == currentUserId)
+                .Where(d => d.DebtorId == currentUserId && d.CountsInCurrentCycle)
                 .Sum(d => d.MyShare);
 
             return myPostsShare + taggedAsDebtorShare;
@@ -411,7 +411,7 @@ namespace PocketLog.Client
                 BorderRadius = 24,
                 ResizeForm = false,
                 DragForm = false,
-                HasFormShadow = true
+                HasFormShadow = false
             };
 
             var card = new Guna2Panel
@@ -1137,7 +1137,8 @@ namespace PocketLog.Client
 
             var donutCard = new BudgetDonutCard(this)
             {
-                BackColor = clrCardBg
+                BackColor = clrCardBg,
+                MonthLabel = currentMonthLabel
             };
             donutCard.SetData(grandTotal, totalBudgetLimit, donutSlices);
 
@@ -1192,17 +1193,18 @@ namespace PocketLog.Client
             AttachEdgeResizeRedirector(btnSetTotal);
             txtTotalIn.TextChanged += (s, e) =>
             {
-                bool validChanged = int.TryParse(txtTotalIn.Text.Replace(".", "").Replace(",", "").Trim(), out int parsed)
-                    && parsed > 0
-                    && parsed != totalBudgetLimit;
-                btnSetTotal.Enabled = validChanged;
+                string raw = txtTotalIn.Text.Replace(".", "").Replace(",", "").Trim();
+                int parsed = string.IsNullOrEmpty(raw) ? 0 : (int.TryParse(raw, out int v) ? v : -1);
+                btnSetTotal.Enabled = parsed >= 0 && parsed != totalBudgetLimit;
             };
             btnSetTotal.Click += async (s, e) =>
             {
-                if (int.TryParse(txtTotalIn.Text.Replace(".", "").Replace(",", "").Trim(), out int nTot) && nTot > 0)
+                string raw = txtTotalIn.Text.Replace(".", "").Replace(",", "").Trim();
+                int nTot = string.IsNullOrEmpty(raw) ? 0 : (int.TryParse(raw, out int v) ? v : -1);
+                if (nTot >= 0)
                 {
                     int currentAlloc = CalculateTotalAllocatedCategoryBudget();
-                    if (currentAlloc > nTot)
+                    if (nTot > 0 && currentAlloc > nTot)
                     {
                         bool confirmed = await ShowBudgetOverflowWarningDialogAsync(
                             "Cảnh báo vượt hạn mức tháng",
@@ -1228,6 +1230,46 @@ namespace PocketLog.Client
             totalActionGrid.Controls.Add(txtTotalIn, 0, 0);
             totalActionGrid.Controls.Add(btnSetTotal, 1, 0);
 
+            string cycleInfoText = string.IsNullOrWhiteSpace(currentExpenseResetAt)
+                ? $"Kỳ thống kê: {currentMonthLabel}"
+                : $"{currentMonthLabel} • Reset {currentExpenseResetAt}";
+            var lblCycleMonth = MakeLabel(cycleInfoText, 0, 0, 8.2F, FontStyle.Regular, clrTextMuted, 200);
+            lblCycleMonth.AutoEllipsis = true;
+            lblCycleMonth.TextAlign = ContentAlignment.MiddleLeft;
+
+            int resetBtnW = Math.Max(148, MeasurePillBtnWidth("Reset chi tiêu", 8.2F, 12, true, 14) + 12);
+            var btnResetExpense = MakeBtn("Reset chi tiêu", 0, 0, resetBtnW, 34, 12, clrSoftRedBg, clrRedDanger, overCardBorder, 1, 8.2F);
+            btnResetExpense.HoverState.FillColor = clrRedDanger;
+            btnResetExpense.HoverState.ForeColor = Color.White;
+            btnResetExpense.HoverState.BorderColor = clrRedDanger;
+            AttachBtnIcon(btnResetExpense, UiIcon.Reset, clrRedDanger, 14);
+            AttachControlImageDisposal(btnResetExpense);
+            AttachEdgeResizeRedirector(btnResetExpense);
+            uiToolTip.SetToolTip(btnResetExpense, "Đưa tổng chi tiêu đã tính trong tháng về 0đ (giữ nguyên hình ảnh trên bảng tin)");
+            btnResetExpense.Click += async (s, e) =>
+            {
+                bool confirmed = await ShowBudgetOverflowWarningDialogAsync(
+                    $"Reset chi tiêu {currentMonthLabel}",
+                    $"Đặt lại tổng chi tiêu đã tính của {currentMonthLabel} về 0đ?\nCác bài ảnh đã đăng trên bảng tin vẫn được giữ nguyên.",
+                    "Reset về 0đ",
+                    "Hủy");
+                if (!confirmed) return;
+
+                btnResetExpense.Enabled = false;
+                await SendPacketSafeAsync(TcpPacket.Create(PacketType.RESET_EXPENSE_REQ, new ResetExpenseRequestDto
+                {
+                    UserId = currentUserId
+                }));
+
+                currentExpenseResetAt = DateTime.Now.ToString("HH:mm dd/MM/yyyy");
+                foreach (var p in posts.Where(p => p.IsMine))
+                    p.CountsInCurrentCycle = false;
+                foreach (var d in taggedDebts.Where(d => d.DebtorId == currentUserId))
+                    d.CountsInCurrentCycle = false;
+
+                RefreshPaneContent("EXPENSE");
+            };
+
             var pnlAllocWarning = new Guna2Panel
             {
                 BorderRadius = 12,
@@ -1252,7 +1294,7 @@ namespace PocketLog.Client
             };
             pnlAllocWarning.Controls.Add(lblAllocWarning);
 
-            cardBudgetOverview.Controls.AddRange(new Control[] { donutCard, dividerBudget, totalActionGrid, pnlAllocWarning });
+            cardBudgetOverview.Controls.AddRange(new Control[] { donutCard, dividerBudget, totalActionGrid, lblCycleMonth, btnResetExpense, pnlAllocWarning });
 
             void LayoutBudgetOverviewCard()
             {
@@ -1265,7 +1307,12 @@ namespace PocketLog.Client
                 dividerBudget.SetBounds(inner.Left + 14, donutCard.Bottom + 8, Math.Max(100, inner.Width - 28), 1);
                 totalActionGrid.SetBounds(inner.Left + 12, dividerBudget.Bottom + 10, contentW, 46);
 
-                int bottomAnchor = totalActionGrid.Bottom;
+                int cycleY = totalActionGrid.Bottom + 8;
+                int actualResetW = Math.Min(resetBtnW, Math.Max(110, contentW / 2));
+                btnResetExpense.SetBounds(inner.Left + 12 + contentW - actualResetW, cycleY, actualResetW, 34);
+                lblCycleMonth.SetBounds(inner.Left + 12, cycleY, Math.Max(80, btnResetExpense.Left - (inner.Left + 12) - 8), 34);
+
+                int bottomAnchor = btnResetExpense.Bottom;
                 if (isAllocatedOver)
                 {
                     int textW = Math.Max(120, contentW - 24);
@@ -1275,7 +1322,7 @@ namespace PocketLog.Client
                         new Size(textW, 200),
                         TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
                     int warnH = Math.Max(36, textH + 14);
-                    pnlAllocWarning.SetBounds(inner.Left + 12, totalActionGrid.Bottom + 8, contentW, warnH);
+                    pnlAllocWarning.SetBounds(inner.Left + 12, bottomAnchor + 8, contentW, warnH);
                     lblAllocWarning.SetBounds(12, 6, textW, warnH - 12);
                     bottomAnchor = pnlAllocWarning.Bottom;
                 }
@@ -1395,17 +1442,18 @@ namespace PocketLog.Client
                 btnSetLim.Enabled = false;
                 txtLim.TextChanged += (s, e) =>
                 {
-                    bool validChanged = int.TryParse(txtLim.Text.Replace(".", "").Replace(",", "").Trim(), out int parsed)
-                        && parsed > 0
-                        && parsed != limit;
-                    btnSetLim.Enabled = validChanged;
+                    string raw = txtLim.Text.Replace(".", "").Replace(",", "").Trim();
+                    int parsed = string.IsNullOrEmpty(raw) ? 0 : (int.TryParse(raw, out int v) ? v : -1);
+                    btnSetLim.Enabled = parsed >= 0 && parsed != limit;
                 };
                 btnSetLim.Click += async (s, e) =>
                 {
-                    if (int.TryParse(txtLim.Text.Replace(".", "").Replace(",", "").Trim(), out int nLim) && nLim > 0)
+                    string raw = txtLim.Text.Replace(".", "").Replace(",", "").Trim();
+                    int nLim = string.IsNullOrEmpty(raw) ? 0 : (int.TryParse(raw, out int v) ? v : -1);
+                    if (nLim >= 0)
                     {
                         int projectedTotal = CalculateTotalAllocatedCategoryBudget(catName, nLim);
-                        if (totalBudgetLimit > 0 && projectedTotal > totalBudgetLimit)
+                        if (nLim > 0 && totalBudgetLimit > 0 && projectedTotal > totalBudgetLimit)
                         {
                             bool confirmed = await ShowBudgetOverflowWarningDialogAsync(
                                 "Cảnh báo vượt hạn mức tháng",
@@ -1468,6 +1516,34 @@ namespace PocketLog.Client
                 catCard.Controls.AddRange(new Control[] { lblCatName, pctPill, lblSpent, prg, txtLim, btnSetLim });
                 catCard.Resize += (s, e) => LayoutCatCard();
                 LayoutCatCard();
+
+                EventHandler openCatHistory = (s, e) => ShowCategoryExpenseHistoryDialog(catName);
+                Color normalCatBorder = isOver ? overCardBorder : clrBorderLight;
+                void AttachCatHistoryTrigger(Control ctrl)
+                {
+                    ctrl.Cursor = Cursors.Hand;
+                    ctrl.Click += openCatHistory;
+                    uiToolTip.SetToolTip(ctrl, $"Bấm để xem lịch sử chi tiêu mục {cleanCatName}");
+                    ctrl.MouseEnter += (s, e) =>
+                    {
+                        if (!catCard.IsDisposed && catCard.CardBorderColor != catAccent)
+                            catCard.CardBorderColor = catAccent;
+                    };
+                    ctrl.MouseLeave += (s, e) =>
+                    {
+                        if (!catCard.IsDisposed &&
+                            !catCard.ClientRectangle.Contains(catCard.PointToClient(Cursor.Position)))
+                        {
+                            catCard.CardBorderColor = normalCatBorder;
+                        }
+                    };
+                }
+                AttachCatHistoryTrigger(catCard);
+                AttachCatHistoryTrigger(iconBadge);
+                AttachCatHistoryTrigger(lblCatName);
+                AttachCatHistoryTrigger(pctPill);
+                AttachCatHistoryTrigger(lblSpent);
+                AttachCatHistoryTrigger(prg);
                 col.Controls.Add(catCard);
                 stackRelayoutActions.Add((catCard, 8, curW =>
                 {
@@ -1614,6 +1690,186 @@ namespace PocketLog.Client
             col.Resize += (s, e) => RelayoutExpenseStack();
             RelayoutExpenseStack();
             return page;
+        }
+
+        private void ShowCategoryExpenseHistoryDialog(string catName)
+        {
+            AppPalette theme = CurrentTheme;
+            string cleanCat = GetCategoryCleanName(catName);
+            Color catAccent = GetCategoryAccentColor(catName);
+            Color badgeBg = BlendControlColor(catAccent, clrCardBg, isDarkMode ? 0.78f : 0.88f);
+            int totalCatSpent = CalculatePersonalSpentByCategory(catName);
+
+            var entries = new List<(string Title, string Sub, int Amount, bool IsInCycle, bool IsSplitDebtor, string Time)>();
+            foreach (var p in posts.Where(p => p.IsMine && p.HasTag && p.Category == catName))
+            {
+                int friendsShare = taggedDebts
+                    .Where(d => d.PostId == p.PostId && d.CreditorId == currentUserId)
+                    .Sum(d => d.MyShare);
+                int myShare = Math.Max(0, p.Amount - friendsShare);
+                string title = string.IsNullOrWhiteSpace(p.NoteTop)
+                    ? (string.IsNullOrWhiteSpace(p.CaptionInside) ? cleanCat : p.CaptionInside.Trim())
+                    : p.NoteTop.Trim();
+                string sub = friendsShare > 0
+                    ? $"Bạn chi trả • Tổng bill {p.Amount:N0}đ (Tag: {string.Join(", ", p.TaggedFriends ?? new List<string>())})"
+                    : "Chi tiêu cá nhân";
+                entries.Add((title, sub, myShare, p.CountsInCurrentCycle, false, p.Time));
+            }
+
+            foreach (var d in taggedDebts.Where(d => d.DebtorId == currentUserId && d.Category == catName))
+            {
+                string title = string.IsNullOrWhiteSpace(d.Title) ? cleanCat : d.Title.Trim();
+                string st = d.IsConfirmedPaid ? "Đã tất toán" : (d.IsSentProof ? "Đã gửi bill" : "Chưa thanh toán");
+                string sub = $"Được {d.CreditorName} gắn tag chia bill • {st}";
+                entries.Add((title, sub, d.MyShare, d.CountsInCurrentCycle, true, d.Time));
+            }
+
+            int hostW = Math.Max(340, this.ClientSize.Width);
+            int hostH = Math.Max(420, this.ClientSize.Height);
+            int cardW = Math.Clamp(hostW - 40, 320, 480);
+            int cardH = Math.Clamp(hostH - 72, 360, 560);
+
+            using var dialog = new Form
+            {
+                FormBorderStyle = FormBorderStyle.None,
+                ShowInTaskbar = false,
+                StartPosition = FormStartPosition.Manual,
+                BackColor = clrCardBg,
+                KeyPreview = true,
+                ClientSize = new Size(cardW, cardH)
+            };
+
+            var borderless = new Guna2BorderlessForm
+            {
+                ContainerControl = dialog,
+                BorderRadius = 22,
+                ResizeForm = false,
+                DragForm = false,
+                HasFormShadow = false
+            };
+
+            var card = new Guna2Panel
+            {
+                Dock = DockStyle.Fill,
+                BorderRadius = 22,
+                FillColor = clrCardBg,
+                BorderColor = clrBorderLight,
+                BorderThickness = 1,
+                BackColor = clrCardBg,
+                UseTransparentBackground = false
+            };
+            dialog.Controls.Add(card);
+
+            const int pad = 18;
+            var iconBadge = MakeSoftIconBadge(GetCategoryIcon(catName), pad, 16, 40, 12, badgeBg, catAccent);
+            var lblTitle = MakeLabel($"Lịch sử: {cleanCat}", pad + 50, 14, 11F, FontStyle.Bold, clrTextMain, cardW - pad * 2 - 90);
+            var lblSub = MakeLabel($"{currentMonthLabel} • Đã tiêu kỳ này: {totalCatSpent:N0}đ", pad + 50, 39, 8.4F, FontStyle.Bold, catAccent, cardW - pad * 2 - 90);
+
+            var btnCloseTop = MakeBtn("", cardW - pad - 34, 16, 34, 34, 17, clrInputBg, clrTextMuted, clrBorderLight, 1, 9F);
+            btnCloseTop.Image = CreateVectorIcon(UiIcon.Close, clrTextMuted, 14);
+            btnCloseTop.ImageSize = new Size(14, 14);
+            btnCloseTop.ImageAlign = HorizontalAlignment.Center;
+            AttachControlImageDisposal(btnCloseTop);
+            btnCloseTop.Click += (s, e) => dialog.Close();
+
+            var divider = new Panel
+            {
+                Location = new Point(pad, 68),
+                Size = new Size(cardW - pad * 2, 1),
+                BackColor = clrBorderLight
+            };
+
+            var scrollHist = new AndroidOverlayScrollPanel(this)
+            {
+                Location = new Point(pad, 76),
+                Size = new Size(cardW - pad * 2, cardH - 76 - 58),
+                BackColor = clrCardBg,
+                CenterColumnMode = false
+            };
+            var listCol = scrollHist.ContentHost;
+            int rowW = Math.Max(220, scrollHist.ClientSize.Width - 14);
+            listCol.Width = rowW;
+
+            int rowY = 4;
+            if (entries.Count == 0)
+            {
+                var emptyPanel = new Guna2Panel
+                {
+                    Location = new Point(0, rowY),
+                    Size = new Size(rowW, 88),
+                    BorderRadius = 16,
+                    FillColor = clrInputBg,
+                    BorderColor = clrBorderLight,
+                    BorderThickness = 1,
+                    UseTransparentBackground = false
+                };
+                var lEmpty = MakeLabel(
+                    $"Chưa có khoản chi nào trong mục {cleanCat}.",
+                    16, 26, 9.0F, FontStyle.Regular, clrTextMuted, Math.Max(140, rowW - 32), lines: 2);
+                lEmpty.TextAlign = ContentAlignment.MiddleCenter;
+                emptyPanel.Controls.Add(lEmpty);
+                listCol.Controls.Add(emptyPanel);
+                rowY = emptyPanel.Bottom + 8;
+            }
+            else
+            {
+                foreach (var item in entries)
+                {
+                    var row = new Guna2Panel
+                    {
+                        Location = new Point(0, rowY),
+                        Size = new Size(rowW, 74),
+                        BorderRadius = 14,
+                        FillColor = item.IsInCycle ? clrInputBg : BlendControlColor(clrInputBg, clrCardBg, 0.45f),
+                        BorderColor = item.IsInCycle ? clrBorderLight : BlendControlColor(clrBorderLight, clrCardBg, 0.5f),
+                        BorderThickness = 1,
+                        UseTransparentBackground = false
+                    };
+                    string amtStr = $"{item.Amount:N0}đ";
+                    int amtW;
+                    using (Font amtFont = FontBold(9.5F))
+                    {
+                        amtW = Math.Max(78, TextRenderer.MeasureText(amtStr, amtFont, new Size(200, 30), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + 10);
+                    }
+                    int leftW = Math.Max(100, rowW - amtW - 26);
+
+                    var lTitle = MakeLabel(item.Title, 12, 10, 9.2F, FontStyle.Bold, item.IsInCycle ? clrTextMain : clrTextMuted, leftW);
+                    string cycleNote = item.IsInCycle ? item.Sub : $"[Trước reset] {item.Sub}";
+                    var lDetail = MakeLabel($"{item.Time} • {cycleNote}", 12, 34, 8.0F, FontStyle.Regular, clrTextMuted, leftW, lines: 2);
+                    var lAmt = MakeLabel(amtStr, rowW - amtW - 12, 10, 9.5F, FontStyle.Bold,
+                        !item.IsInCycle ? clrTextMuted : (item.IsSplitDebtor ? clrRedDanger : catAccent), amtW);
+                    lAmt.TextAlign = ContentAlignment.MiddleRight;
+
+                    row.Controls.AddRange(new Control[] { lTitle, lDetail, lAmt });
+                    row.Height = Math.Max(70, lDetail.Bottom + 10);
+                    listCol.Controls.Add(row);
+                    rowY = row.Bottom + 8;
+                }
+            }
+            listCol.Height = Math.Max(scrollHist.ClientSize.Height, rowY + 4);
+            scrollHist.SyncLayout();
+
+            var btnCloseBottom = MakeBtn("Đóng", cardW - pad - 104, cardH - 48, 104, 36, 13, clrSoftGreenBg, isDarkMode ? clrAccentSecondary : clrPrimaryGreen, clrSoftGreenBorder, 1, 9.0F);
+            btnCloseBottom.Click += (s, e) => dialog.Close();
+
+            card.Controls.AddRange(new Control[] { iconBadge, lblTitle, lblSub, btnCloseTop, divider, scrollHist, btnCloseBottom });
+
+            Point screenOrigin = this.PointToScreen(Point.Empty);
+            dialog.Location = new Point(
+                screenOrigin.X + Math.Max(8, (this.ClientSize.Width - cardW) / 2),
+                screenOrigin.Y + Math.Max(8, (this.ClientSize.Height - cardH) / 2));
+
+            dialog.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Escape)
+                {
+                    e.Handled = true;
+                    dialog.Close();
+                }
+            };
+
+            dialog.ShowDialog(this);
+            try { borderless.Dispose(); } catch { }
         }
 
         private string GetCategoryEmoji(string category)

@@ -372,7 +372,7 @@ namespace PocketLog.Client
             gridSeg.Controls.Add(btnModeReg, 1, 0);
             segTrack.Controls.Add(gridSeg);
 
-            Label lblUserTitle = MakeLabel("Tên hiển thị", authPadX, authTopY + 78, 9.5F, FontStyle.Bold, clrTextMain, authFieldW);
+            Label lblUserTitle = MakeLabel("Tên tài khoản", authPadX, authTopY + 78, 9.5F, FontStyle.Bold, clrTextMain, authFieldW);
             lblUserTitle.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             var txtUsername = MakeTextBox("", "Nhập tên hiển thị", authPadX, authTopY + 106, authFieldW, 44, clrCardBg);
             txtUsername.Name = "txtUsername";
@@ -828,6 +828,8 @@ namespace PocketLog.Client
             currentFullName = "";
             currentAvatarBase64 = "";
             currentAvatarImage = null;
+            currentMonthLabel = $"Tháng {DateTime.Now.Month}/{DateTime.Now.Year}";
+            currentExpenseResetAt = "";
             ShowAuthScreen();
         }
     }

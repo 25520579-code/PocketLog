@@ -97,12 +97,10 @@ namespace PocketLog.Server
                 }
                 else
                 {
-                    string sql = @"SELECT TOP 1 UserID, Username, FullName, ISNULL(MonthlyBudget, 3500000), PasswordHash, ISNULL(AvatarPath, '')
+                    string sql = @"SELECT TOP 1 UserID, Username, FullName, ISNULL(MonthlyBudget, 0), PasswordHash, ISNULL(AvatarPath, '')
                                    FROM Users 
-                                   WHERE LOWER(Username) = @u OR LOWER(Username) = @raw OR LOWER(FullName) = @raw
-                                   ORDER BY CASE WHEN LOWER(Username) = @u THEN 0
-                                                 WHEN LOWER(Username) = @raw THEN 1
-                                                 ELSE 2 END, UserID";
+                                   WHERE LOWER(Username) = @u OR LOWER(Username) = @raw
+                                   ORDER BY CASE WHEN LOWER(Username) = @u THEN 0 ELSE 1 END, UserID";
                     using (SqlCommand cmd = new SqlCommand(sql, conn))
                     {
                         cmd.Parameters.AddWithValue("@u", cleanUsername);
@@ -168,9 +166,12 @@ namespace PocketLog.Server
             using (SqlConnection conn = new SqlConnection(dbConnStr))
             {
                 conn.Open();
+                DateTime nowLocal = DateTime.Now;
+                res.CurrentMonthLabel = $"Tháng {nowLocal.Month}/{nowLocal.Year}";
+                DateTime? expenseResetDt = null;
 
                 // 1. Lấy hồ sơ, tổng hạn mức tháng & hạn mức từng danh mục của user
-                using (SqlCommand cmdB = new SqlCommand("SELECT Username, FullName, ISNULL(MonthlyBudget, 3500000), ISNULL(AvatarPath, '') FROM Users WHERE UserID = @uid", conn))
+                using (SqlCommand cmdB = new SqlCommand("SELECT Username, FullName, ISNULL(MonthlyBudget, 0), ISNULL(AvatarPath, ''), ExpenseResetAt FROM Users WHERE UserID = @uid", conn))
                 {
                     cmdB.Parameters.AddWithValue("@uid", userId);
                     using (SqlDataReader r = cmdB.ExecuteReader())
@@ -179,9 +180,14 @@ namespace PocketLog.Server
                         {
                             res.MyUsername = r.IsDBNull(0) ? "" : r.GetString(0);
                             res.MyFullName = (r.IsDBNull(1) ? "" : r.GetString(1)).Replace(" (Bạn)", "").Trim();
-                            res.MonthlyBudget = r.IsDBNull(2) ? 3500000 : r.GetInt32(2);
+                            res.MonthlyBudget = r.IsDBNull(2) ? 0 : r.GetInt32(2);
                             string myAvtPath = r.IsDBNull(3) ? "" : r.GetString(3);
                             res.MyAvatarBase64 = ResolveAvatarBase64(userId, myAvtPath);
+                            if (!r.IsDBNull(4))
+                            {
+                                expenseResetDt = r.GetDateTime(4);
+                                res.ExpenseResetAt = expenseResetDt.Value.ToString("HH:mm dd/MM/yyyy");
+                            }
                         }
                     }
                 }
@@ -308,6 +314,9 @@ namespace PocketLog.Server
                         string authorName = (r["FullName"]?.ToString() ?? "").Replace(" (Bạn)", "").Trim();
                         string authorAvatarB64 = ResolveAvatarBase64(authorId, r.IsDBNull(10) ? "" : r.GetString(10));
 
+                        bool inCycle = createdAt.Year == nowLocal.Year && createdAt.Month == nowLocal.Month &&
+                                       (!expenseResetDt.HasValue || createdAt > expenseResetDt.Value);
+
                         res.Posts.Add(new PostDto
                         {
                             PostId = postId,
@@ -321,7 +330,8 @@ namespace PocketLog.Server
                             Amount = r["TotalAmount"] != DBNull.Value ? Convert.ToInt32(r["TotalAmount"]) : 0,
                             Time = createdAt.ToString("HH:mm dd/MM"),
                             NoteTop = r["ItemName"]?.ToString() ?? "",
-                            Category = r["Category"]?.ToString() ?? "🍜 Đồ ăn/Thức uống"
+                            Category = r["Category"]?.ToString() ?? "🍜 Đồ ăn/Thức uống",
+                            CountsInCurrentCycle = inCycle
                         });
                     }
                 }
@@ -393,6 +403,9 @@ namespace PocketLog.Server
                             string credName = r.GetString(3).Replace(" (Bạn)", "").Trim();
                             string debtName = r.GetString(5).Replace(" (Bạn)", "").Trim();
 
+                            bool inCycle = created.Year == nowLocal.Year && created.Month == nowLocal.Month &&
+                                           (!expenseResetDt.HasValue || created > expenseResetDt.Value);
+
                             res.SplitBills.Add(new SplitBillDto
                             {
                                 SplitId = r.GetInt32(0),
@@ -410,7 +423,8 @@ namespace PocketLog.Server
                                 IsSentProof = !string.IsNullOrEmpty(proofPath),
                                 ProofImageBase64 = ReadImageFileAsBase64(proofPath),
                                 StatusNote = r["StatusNote"]?.ToString() ?? "",
-                                Time = created.ToString("HH:mm dd/MM")
+                                Time = created.ToString("HH:mm dd/MM"),
+                                CountsInCurrentCycle = inCycle
                             });
                         }
                     }
@@ -783,7 +797,7 @@ namespace PocketLog.Server
                 conn.Open();
                 using (SqlCommand cmd = new SqlCommand("UPDATE Users SET MonthlyBudget = @b WHERE UserID = @uid", conn))
                 {
-                    cmd.Parameters.AddWithValue("@b", req.NewMonthlyBudget);
+                    cmd.Parameters.AddWithValue("@b", Math.Max(0, req.NewMonthlyBudget));
                     cmd.Parameters.AddWithValue("@uid", req.UserId);
                     cmd.ExecuteNonQuery();
                 }
@@ -792,11 +806,21 @@ namespace PocketLog.Server
 
         private void UpdateCategoryBudgetInSql(UpdateCategoryBudgetRequestDto req)
         {
-            if (req == null || string.IsNullOrWhiteSpace(req.Category) || req.NewLimit <= 0) return;
+            if (req == null || string.IsNullOrWhiteSpace(req.Category) || req.NewLimit < 0) return;
 
             using (SqlConnection conn = new SqlConnection(dbConnStr))
             {
                 conn.Open();
+                if (req.NewLimit == 0)
+                {
+                    using (SqlCommand del = new SqlCommand("DELETE FROM UserCategoryBudgets WHERE UserID = @uid AND Category = @cat", conn))
+                    {
+                        del.Parameters.AddWithValue("@uid", req.UserId);
+                        del.Parameters.AddWithValue("@cat", req.Category);
+                        del.ExecuteNonQuery();
+                    }
+                    return;
+                }
                 string upsertSql = @"
 IF EXISTS (SELECT 1 FROM UserCategoryBudgets WHERE UserID = @uid AND Category = @cat)
     UPDATE UserCategoryBudgets SET BudgetLimit = @lim WHERE UserID = @uid AND Category = @cat;
@@ -973,6 +997,55 @@ ELSE
                     AvatarBase64 = string.IsNullOrEmpty(nextAvatarPath) ? "" : ReadImageFileAsBase64(nextAvatarPath)
                 };
             }
+        }
+
+        private bool DeletePostInSql(DeletePostRequestDto? req)
+        {
+            if (req == null || req.PostId <= 0 || req.UserId <= 0) return false;
+            using SqlConnection conn = new SqlConnection(dbConnStr);
+            conn.Open();
+            string imgPath = "";
+            using (var chk = new SqlCommand("SELECT ISNULL(ImagePath, '') FROM ExpensePosts WHERE PostID = @pid AND UserID = @uid", conn))
+            {
+                chk.Parameters.AddWithValue("@pid", req.PostId);
+                chk.Parameters.AddWithValue("@uid", req.UserId);
+                object? val = chk.ExecuteScalar();
+                if (val == null || val == DBNull.Value) return false;
+                imgPath = val.ToString() ?? "";
+            }
+
+            var proofPaths = new List<string>();
+            using (var pCmd = new SqlCommand("SELECT ISNULL(ProofImagePath, '') FROM SplitBills WHERE PostID = @pid AND ISNULL(ProofImagePath, '') <> ''", conn))
+            {
+                pCmd.Parameters.AddWithValue("@pid", req.PostId);
+                using var r = pCmd.ExecuteReader();
+                while (r.Read()) proofPaths.Add(r.GetString(0));
+            }
+
+            using (var del = new SqlCommand(@"DELETE FROM PostLikes WHERE PostID = @pid;
+                                              DELETE FROM PostTags WHERE PostID = @pid;
+                                              DELETE FROM SplitBills WHERE PostID = @pid;
+                                              DELETE FROM ExpenseItems WHERE PostID = @pid;
+                                              DELETE FROM ExpensePosts WHERE PostID = @pid AND UserID = @uid;", conn))
+            {
+                del.Parameters.AddWithValue("@pid", req.PostId);
+                del.Parameters.AddWithValue("@uid", req.UserId);
+                del.ExecuteNonQuery();
+            }
+
+            if (!string.IsNullOrEmpty(imgPath)) TryDeleteStorageFile(imgPath);
+            foreach (string proof in proofPaths) TryDeleteStorageFile(proof);
+            return true;
+        }
+
+        private void ResetUserExpensesInSql(ResetExpenseRequestDto? req)
+        {
+            if (req == null || req.UserId <= 0) return;
+            using SqlConnection conn = new SqlConnection(dbConnStr);
+            conn.Open();
+            using var cmd = new SqlCommand("UPDATE Users SET ExpenseResetAt = GETDATE() WHERE UserID = @uid", conn);
+            cmd.Parameters.AddWithValue("@uid", req.UserId);
+            cmd.ExecuteNonQuery();
         }
 
         private void TryDeleteStorageFile(string fileName)

@@ -408,8 +408,13 @@ namespace PocketLog.Client
                     UpdateHeaderUserUI(currentFullName);
             }
 
-            totalBudgetLimit = data.MonthlyBudget > 0 ? data.MonthlyBudget : totalBudgetLimit;
+            currentMonthLabel = string.IsNullOrWhiteSpace(data.CurrentMonthLabel)
+                ? $"Tháng {DateTime.Now.Month}/{DateTime.Now.Year}"
+                : data.CurrentMonthLabel.Trim();
+            currentExpenseResetAt = data.ExpenseResetAt ?? "";
+            totalBudgetLimit = Math.Max(0, data.MonthlyBudget);
 
+            InitializeDefaultBudgets();
             if (data.CategoryBudgets != null)
             {
                 foreach (var kv in data.CategoryBudgets)
@@ -507,7 +512,8 @@ namespace PocketLog.Client
                     Emoji = GetCategoryEmoji(p.Category),
                     PhotoBg = GetHarmonizedPostPhotoBg(p, mine),
                     CustomImage = postImg,
-                    AuthorAvatarImage = authorAvt
+                    AuthorAvatarImage = authorAvt,
+                    CountsInCurrentCycle = p.CountsInCurrentCycle
                 });
             }
             PruneImageCache(postImageCache, activePostKeys);
@@ -553,7 +559,8 @@ namespace PocketLog.Client
                     IsSentProof = b.IsSentProof,
                     IsConfirmedPaid = b.IsPaid,
                     ProofImage = proofImg,
-                    StatusNote = b.StatusNote
+                    StatusNote = b.StatusNote,
+                    CountsInCurrentCycle = b.CountsInCurrentCycle
                 });
             }
             PruneImageCache(proofImageCache, activeProofKeys);

@@ -6,6 +6,7 @@ using System.Drawing.Text;
 using System.Linq;
 using System.Windows.Forms;
 using Guna.UI2.WinForms;
+using PocketLog.Shared;
 
 namespace PocketLog.Client
 {
@@ -524,25 +525,45 @@ namespace PocketLog.Client
                 rightFooterCtrl = chipMoment;
             }
 
+            Guna2Button btnDeletePost = null;
+            if ((isMyTopCard || post.IsMine) && post.PostId > 0)
+            {
+                btnDeletePost = MakeBtn("", 0, 4, 34, 34, 17, clrInputBg, clrRedDanger, clrBorderLight, 1, 8.2F);
+                btnDeletePost.Name = "btnDeletePost";
+                btnDeletePost.HoverState.FillColor = clrSoftRedBg;
+                btnDeletePost.HoverState.BorderColor = clrRedDanger;
+                AttachBtnIcon(btnDeletePost, UiIcon.Trash, clrRedDanger, 15);
+                AttachControlImageDisposal(btnDeletePost);
+                AttachEdgeResizeRedirector(btnDeletePost);
+                uiToolTip.SetToolTip(btnDeletePost, "Xóa hình ảnh / bài đăng này");
+                btnDeletePost.Click += async (s, e) => await ConfirmAndDeletePostAsync(post, btnDeletePost);
+            }
+
             void LayoutFooter()
             {
                 if (footer.IsDisposed) return;
                 int fw = footer.Width;
                 int desiredLikeW = Math.Max(84, MeasurePillBtnWidth(btnLike.Text, 8.2F, 17, true, 15));
                 const int gap = 8;
+                int delReserve = btnDeletePost != null ? 40 : 0;
                 int likeW = desiredLikeW;
                 int rightW = rightDesiredW;
 
-                if (likeW + gap + rightW > fw)
+                if (likeW + gap + delReserve + rightW > fw)
                 {
-                    int avail = Math.Max(80, fw - gap);
+                    int avail = Math.Max(80, fw - gap - delReserve);
                     likeW = Math.Min(likeW, Math.Max(72, avail / 2 - 4));
                     rightW = Math.Max(68, avail - likeW);
                 }
 
                 btnLike.SetBounds(0, (42 - 34) / 2, likeW, 34);
+                int rightX = Math.Max(btnLike.Right + delReserve + 6, fw - rightW);
+                if (btnDeletePost != null && !btnDeletePost.IsDisposed)
+                {
+                    btnDeletePost.SetBounds(Math.Max(btnLike.Right + 6, rightX - 40), (42 - 34) / 2, 34, 34);
+                }
                 int rightH = rightFooterCtrl.Height;
-                rightFooterCtrl.SetBounds(Math.Max(btnLike.Right + 6, fw - rightW), (42 - rightH) / 2, rightW, rightH);
+                rightFooterCtrl.SetBounds(rightX, (42 - rightH) / 2, rightW, rightH);
             }
 
             btnLike.Click += (s, e) =>
@@ -553,6 +574,7 @@ namespace PocketLog.Client
             };
 
             footer.Controls.Add(btnLike);
+            if (btnDeletePost != null) footer.Controls.Add(btnDeletePost);
             footer.Controls.Add(rightFooterCtrl);
 
             bool layingOutCard = false;
@@ -847,6 +869,32 @@ namespace PocketLog.Client
             return card;
         }
 
+        private async System.Threading.Tasks.Task ConfirmAndDeletePostAsync(LocketPost post, Control triggerBtn = null)
+        {
+            if (post == null || post.PostId <= 0) return;
+
+            string msg = post.HasTag
+                ? "Bạn có chắc muốn xóa hình ảnh này khỏi bảng tin và kho ảnh?\nKhoản chi tiêu và chia hóa đơn gắn với bài này (nếu có) cũng sẽ bị xóa."
+                : "Bạn có chắc muốn xóa hình ảnh này khỏi bảng tin và kho ảnh?";
+
+            bool confirmed = await ShowBudgetOverflowWarningDialogAsync("Xóa hình ảnh đã đăng", msg, "Xóa ảnh", "Giữ lại");
+            if (!confirmed) return;
+
+            if (triggerBtn != null && !triggerBtn.IsDisposed)
+                triggerBtn.Enabled = false;
+
+            await SendPacketSafeAsync(TcpPacket.Create(PacketType.DELETE_POST_REQ, new DeletePostRequestDto
+            {
+                PostId = post.PostId,
+                UserId = currentUserId
+            }));
+
+            posts.RemoveAll(p => p.PostId == post.PostId);
+            taggedDebts.RemoveAll(d => d.PostId == post.PostId);
+            RefreshDataDrivenPanesOnSync();
+            UpdateBottomTabIcons();
+        }
+
         private void OpenMyGalleryScreen()
         {
             isFeedShowingGallery = true;
@@ -1023,6 +1071,20 @@ namespace PocketLog.Client
                         : (item.TaggedFriends != null && item.TaggedFriends.Count > 0 ? $"{baseCaption} ({tagTxt})" : baseCaption);
                     var l2 = MakeLabel(l2Text, 14, 0, 8.4F, FontStyle.Regular, clrTextMain, Math.Max(80, initTileW - 28), lines: 2);
 
+                    Guna2Button btnDeleteTile = null;
+                    if (item.PostId > 0)
+                    {
+                        btnDeleteTile = MakeBtn("", 0, 0, 26, 26, 9, clrInputBg, clrRedDanger, clrBorderLight, 1, 8F);
+                        btnDeleteTile.Name = "btnDeleteTile";
+                        btnDeleteTile.HoverState.FillColor = clrSoftRedBg;
+                        btnDeleteTile.HoverState.BorderColor = clrRedDanger;
+                        AttachBtnIcon(btnDeleteTile, UiIcon.Trash, clrRedDanger, 13);
+                        AttachControlImageDisposal(btnDeleteTile);
+                        AttachEdgeResizeRedirector(btnDeleteTile);
+                        uiToolTip.SetToolTip(btnDeleteTile, "Xóa ảnh này");
+                        btnDeleteTile.Click += async (s, e) => await ConfirmAndDeletePostAsync(item, btnDeleteTile);
+                    }
+
                     void LayoutTile(int targetThumbSide)
                     {
                         if (cell.IsDisposed) return;
@@ -1034,16 +1096,34 @@ namespace PocketLog.Client
                         int line1Y = miniCanvas.Bottom + 8;
                         int textLeft = inner.X + 10;
                         int textRight = inner.Right - 10;
+                        int contentRight = textRight;
+
+                        if (btnDeleteTile != null && !btnDeleteTile.IsDisposed)
+                        {
+                            btnDeleteTile.SetBounds(textRight - 26, line1Y - 2, 26, 26);
+                            contentRight = btnDeleteTile.Left - 4;
+                        }
+
                         if (lblItemTime != null && !lblItemTime.IsDisposed)
                         {
                             int timeW = lblItemTime.PreferredWidth;
-                            int timeLeft = Math.Max(textLeft + 52, textRight - timeW);
-                            lblItemTime.Location = new Point(timeLeft, line1Y + Math.Max(0, (l1H - timeH) / 2));
-                            l1.SetBounds(textLeft, line1Y, Math.Max(48, lblItemTime.Left - textLeft - 4), l1H);
+                            int maxAvailForTime = contentRight - (textLeft + 46);
+                            if (maxAvailForTime >= timeW + 4)
+                            {
+                                lblItemTime.Visible = true;
+                                int timeLeft = contentRight - timeW;
+                                lblItemTime.Location = new Point(timeLeft, line1Y + Math.Max(0, (l1H - timeH) / 2));
+                                l1.SetBounds(textLeft, line1Y, Math.Max(46, lblItemTime.Left - textLeft - 4), l1H);
+                            }
+                            else
+                            {
+                                lblItemTime.Visible = false;
+                                l1.SetBounds(textLeft, line1Y, Math.Max(46, contentRight - textLeft), l1H);
+                            }
                         }
                         else
                         {
-                            l1.SetBounds(textLeft, line1Y, Math.Max(60, textRight - textLeft), l1H);
+                            l1.SetBounds(textLeft, line1Y, Math.Max(46, contentRight - textLeft), l1H);
                         }
 
                         l2.SetBounds(textLeft, line1Y + l1H + 2, Math.Max(60, textRight - textLeft), l2H);
@@ -1052,6 +1132,7 @@ namespace PocketLog.Client
                     cell.Controls.Add(miniCanvas);
                     cell.Controls.Add(l1);
                     if (lblItemTime != null) cell.Controls.Add(lblItemTime);
+                    if (btnDeleteTile != null) cell.Controls.Add(btnDeleteTile);
                     cell.Controls.Add(l2);
                     grid.Controls.Add(cell);
                     tileUpdaters.Add((cell, LayoutTile));
