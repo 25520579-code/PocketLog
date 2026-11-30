@@ -21,5 +21,7 @@ namespace PocketLog.Shared
         public const string SEND_CHAT_REQ = "SEND_CHAT_REQ";
         public const string CHAT_MESSAGE_PUSH = "CHAT_MESSAGE_PUSH";
         public const string MARK_CHAT_READ_REQ = "MARK_CHAT_READ_REQ";
+        public const string UPDATE_PROFILE_REQ = "UPDATE_PROFILE_REQ";
+        public const string UPDATE_PROFILE_RES = "UPDATE_PROFILE_RES";
     }
 }

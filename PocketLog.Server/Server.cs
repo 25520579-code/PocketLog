@@ -261,7 +261,8 @@ BEGIN
         Username NVARCHAR(50) NOT NULL UNIQUE,
         PasswordHash NVARCHAR(255) NOT NULL,
         FullName NVARCHAR(100) NOT NULL,
-        MonthlyBudget INT DEFAULT 3500000
+        MonthlyBudget INT DEFAULT 3500000,
+        AvatarPath NVARCHAR(255) NULL
     );
     CREATE TABLE Friendships (
         FriendshipID INT IDENTITY(1,1) PRIMARY KEY,
@@ -315,6 +316,11 @@ BEGIN
     );
 END
 
+IF OBJECT_ID('dbo.Users', 'U') IS NOT NULL AND COL_LENGTH('dbo.Users', 'AvatarPath') IS NULL
+BEGIN
+    ALTER TABLE Users ADD AvatarPath NVARCHAR(255) NULL;
+END
+
 IF OBJECT_ID('dbo.UserCategoryBudgets', 'U') IS NULL
 BEGIN
     CREATE TABLE UserCategoryBudgets (
@@ -344,6 +350,15 @@ BEGIN
         Content NVARCHAR(MAX) NOT NULL,
         IsRead BIT DEFAULT 0,
         CreatedAt DATETIME DEFAULT GETDATE()
+    );
+END
+
+IF OBJECT_ID('dbo.PostTags', 'U') IS NULL
+BEGIN
+    CREATE TABLE PostTags (
+        PostID INT NOT NULL FOREIGN KEY REFERENCES ExpensePosts(PostID),
+        UserID INT NOT NULL FOREIGN KEY REFERENCES Users(UserID),
+        PRIMARY KEY (PostID, UserID)
     );
 END";
 

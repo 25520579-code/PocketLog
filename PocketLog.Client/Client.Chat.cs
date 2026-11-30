@@ -16,7 +16,9 @@ namespace PocketLog.Client
         private Panel chatBubbleHost;
         private AndroidOverlayScrollPanel chatScrollPanel;
         private Guna2TextBox txtChatInput;
+        private Label lblChatPeerName;
         private Label lblChatPeerStatus;
+        private Panel pnlChatPeerAvatar;
         private Panel pnlChatEmptyHint;
         private GradientPillButton btnFriendsTopRef;
         private int unreadChatCount = 0;
@@ -105,23 +107,22 @@ namespace PocketLog.Client
                 Size = new Size(38, 38),
                 BackColor = Color.Transparent
             };
-            string peerInitial = GetAvatarInitial(chatPeerName);
+            pnlChatPeerAvatar = avtPeer;
             avtPeer.Paint += (s, e) =>
             {
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 var circle = new RectangleF(1f, 1f, 36f, 36f);
-                using (var br = new SolidBrush(clrPrimaryGreen))
-                    g.FillEllipse(br, circle);
+                Image peerAvt = myFriends.FirstOrDefault(f => f.UserId == chatPeerId)?.AvatarImage;
                 Font initFont = GetCachedPaintFont(10F, FontStyle.Bold);
-                TextRenderer.DrawText(g, peerInitial, initFont, Rectangle.Round(circle), Color.White,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                PaintCircularAvatar(g, circle, peerAvt, GetAvatarInitial(chatPeerName), clrPrimaryGreen, initFont);
             };
 
             var lblPeerName = MakeLabel(chatPeerName, 100, 9, 10.5F, FontStyle.Bold, clrTextMain, Math.Max(80, ow - 120));
             SetControlFont(lblPeerName, FontBold(10.5F));
             lblPeerName.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            lblChatPeerName = lblPeerName;
 
             lblChatPeerStatus = MakeLabel("", 100, 33, 8.1F, FontStyle.Regular, clrTextMuted, Math.Max(80, ow - 120));
             lblChatPeerStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -294,6 +295,9 @@ namespace PocketLog.Client
             }
 
             chatPeerName = matchedFriend.Name;
+            if (lblChatPeerName != null && !lblChatPeerName.IsDisposed && lblChatPeerName.Text != chatPeerName)
+                lblChatPeerName.Text = chatPeerName;
+            pnlChatPeerAvatar?.Invalidate();
             UpdateChatHeaderOnlineStatus();
 
             var peerMsgs = chatMessages.Where(m =>
@@ -327,7 +331,9 @@ namespace PocketLog.Client
             chatScrollPanel = null;
             chatBubbleHost = null;
             txtChatInput = null;
+            lblChatPeerName = null;
             lblChatPeerStatus = null;
+            pnlChatPeerAvatar = null;
             pnlChatEmptyHint = null;
             chatPeerId = 0;
             chatPeerName = "";

@@ -304,6 +304,8 @@ namespace PocketLog.Client
             if (pnlHeaderUserChip != null && !pnlHeaderUserChip.IsDisposed)
             {
                 pnlHeaderUserChip.FillColor = clrSoftGreenBg;
+                pnlHeaderUserChip.BorderColor = clrSoftGreenBorder;
+                pnlHeaderUserChip.Invalidate();
             }
             if (avtHeaderUser != null && !avtHeaderUser.IsDisposed)
             {

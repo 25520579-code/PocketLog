@@ -20,6 +20,7 @@ namespace PocketLog.Shared
         public string Username { get; set; } = "";
         public string FullName { get; set; } = "";
         public int MonthlyBudget { get; set; }
+        public string AvatarBase64 { get; set; } = "";
     }
 
     // 2. Gói tin Bạn bè
@@ -30,6 +31,7 @@ namespace PocketLog.Shared
         public string FullName { get; set; } = "";
         public bool IsOnline { get; set; }
         public string FriendStatus { get; set; } = "None";
+        public string AvatarBase64 { get; set; } = "";
     }
 
     public class AddFriendRequestDto
@@ -62,6 +64,7 @@ namespace PocketLog.Shared
         public int LikeCount { get; set; }
         public bool IsLikedByMe { get; set; }
         public List<string> LikedByNames { get; set; } = new List<string>();
+        public string AuthorAvatarBase64 { get; set; } = "";
     }
 
     // 4. Gói tin Chia tiền hóa đơn (SplitBills)
@@ -119,6 +122,7 @@ namespace PocketLog.Shared
         public string FullName { get; set; } = "";
         public bool IsOnline { get; set; }
         public string CreatedAt { get; set; } = "";
+        public string AvatarBase64 { get; set; } = "";
     }
 
     public class RespondFriendRequestDto
@@ -158,8 +162,32 @@ namespace PocketLog.Shared
         public int PeerId { get; set; }
     }
 
+    public class UpdateProfileRequestDto
+    {
+        public int UserId { get; set; }
+        public string? NewFullName { get; set; }
+        public string? NewUsername { get; set; }
+        public string? NewAvatarBase64 { get; set; }
+        public bool UpdateFullName { get; set; }
+        public bool UpdateUsername { get; set; }
+        public bool UpdateAvatar { get; set; }
+    }
+
+    public class UpdateProfileResponseDto
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; } = "";
+        public int UserId { get; set; }
+        public string Username { get; set; } = "";
+        public string FullName { get; set; } = "";
+        public string AvatarBase64 { get; set; } = "";
+    }
+
     public class SyncDataResponseDto
     {
+        public string MyFullName { get; set; } = "";
+        public string MyUsername { get; set; } = "";
+        public string MyAvatarBase64 { get; set; } = "";
         public int MonthlyBudget { get; set; }
         public Dictionary<string, int> CategoryBudgets { get; set; } = new Dictionary<string, int>();
         public List<FriendDto> MyFriends { get; set; } = new List<FriendDto>();

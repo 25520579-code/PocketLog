@@ -21,6 +21,7 @@ namespace PocketLog.Server.Linux
         bool TogglePostLike(ToggleLikeRequestDto? req);
         ChatMessageDto? SaveChatMessage(SendChatRequestDto? req);
         void MarkChatRead(MarkChatReadRequestDto? req);
+        UpdateProfileResponseDto UpdateUserProfile(UpdateProfileRequestDto? req);
     }
 
     public static class ServerCommon
@@ -88,6 +89,19 @@ namespace PocketLog.Server.Linux
             {
                 return "";
             }
+        }
+
+        public static void DeleteImageFileIfExists(string storageFolder, string? fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName)) return;
+            try
+            {
+                string safeName = Path.GetFileName(fileName);
+                if (string.IsNullOrEmpty(safeName)) return;
+                string fullPath = Path.Combine(storageFolder, safeName);
+                if (File.Exists(fullPath)) File.Delete(fullPath);
+            }
+            catch { }
         }
     }
 }

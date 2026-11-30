@@ -422,11 +422,14 @@ namespace PocketLog.Client
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 var innerRect = new RectangleF(3f, 3f, 36f, 36f);
-                using (var br = new SolidBrush(theme.AccentPrimary))
-                    g.FillEllipse(br, innerRect);
+                Image reqAvt = null;
+                if (!string.IsNullOrEmpty(req.AvatarBase64))
+                {
+                    string key = ComputeImageCacheKey(req.RequesterId, req.AvatarBase64);
+                    if (key != null) avatarImageCache.TryGetValue(key, out reqAvt);
+                }
                 Font f2 = GetCachedPaintFont(10F, FontStyle.Bold);
-                TextRenderer.DrawText(g, initial, f2, Rectangle.Round(innerRect), Color.White,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                PaintCircularAvatar(g, innerRect, reqAvt, initial, theme.AccentPrimary, f2);
                 if (req.IsOnline)
                 {
                     using var haloBr = new SolidBrush(clrSoftGreenBg);
@@ -551,19 +554,8 @@ namespace PocketLog.Client
 
                 var innerRect = new RectangleF(5.5f, 5.5f, 33f, 33f);
                 Color avatarFill = isAlreadyFriend ? theme.AccentPrimary : Color.FromArgb(100, 116, 139);
-                using (var avtBrush = new SolidBrush(avatarFill))
-                {
-                    g.FillEllipse(avtBrush, innerRect);
-                }
-
                 Font initFont = GetCachedPaintFont(10F, FontStyle.Bold);
-                TextRenderer.DrawText(
-                    g,
-                    initial,
-                    initFont,
-                    Rectangle.Round(innerRect),
-                    Color.White,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                PaintCircularAvatar(g, innerRect, u.AvatarImage, initial, avatarFill, initFont);
 
                 if (u.IsOnline)
                 {

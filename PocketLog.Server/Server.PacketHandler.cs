@@ -198,6 +198,38 @@ namespace PocketLog.Server
                         MarkChatReadInSql(req);
                         break;
                     }
+
+                case PacketType.UPDATE_PROFILE_REQ:
+                    {
+                        var req = packet.GetPayload<UpdateProfileRequestDto>();
+                        if (req == null) break;
+                        req.UserId = connectedClients[client];
+                        UpdateProfileResponseDto res;
+                        try
+                        {
+                            res = UpdateUserProfileInSql(req);
+                        }
+                        catch (Exception ex)
+                        {
+                            res = new UpdateProfileResponseDto
+                            {
+                                Success = false,
+                                Message = "Lỗi máy chủ khi cập nhật hồ sơ: " + ex.Message
+                            };
+                        }
+                        await SendToClientSafeAsync(client, TcpPacket.Create(PacketType.UPDATE_PROFILE_RES, res));
+                        if (res.Success)
+                        {
+                            RefreshOnlineListUI();
+                            Log($"👤 User#{req.UserId} cập nhật hồ sơ: [{res.FullName}] (@{res.Username})");
+                            await BroadcastRefreshToAllClientsAsync();
+                        }
+                        break;
+                    }
+
+                default:
+                    Log($"⚠ Gói tin không được hỗ trợ: {packet.Type}");
+                    break;
             }
         }
     }

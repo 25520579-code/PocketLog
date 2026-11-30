@@ -97,7 +97,7 @@ namespace PocketLog.Server
                 }
                 else
                 {
-                    string sql = @"SELECT TOP 1 UserID, Username, FullName, ISNULL(MonthlyBudget, 3500000), PasswordHash
+                    string sql = @"SELECT TOP 1 UserID, Username, FullName, ISNULL(MonthlyBudget, 3500000), PasswordHash, ISNULL(AvatarPath, '')
                                    FROM Users 
                                    WHERE LOWER(Username) = @u OR LOWER(Username) = @raw OR LOWER(FullName) = @raw
                                    ORDER BY CASE WHEN LOWER(Username) = @u THEN 0
@@ -123,6 +123,7 @@ namespace PocketLog.Server
                             string fname = r.GetString(2).Replace(" (Bạn)", "").Trim();
                             int budget = r.GetInt32(3);
                             string storedHash = r.GetString(4);
+                            string avatarPath = r.IsDBNull(5) ? "" : r.GetString(5);
 
                             if (!VerifyPassword(passInput, storedHash))
                             {
@@ -140,6 +141,7 @@ namespace PocketLog.Server
                                 Username = uname,
                                 FullName = fname,
                                 MonthlyBudget = budget,
+                                AvatarBase64 = ReadImageFileAsBase64(avatarPath),
                                 Message = "OK"
                             };
                         }
@@ -152,17 +154,36 @@ namespace PocketLog.Server
         {
             var res = new SyncDataResponseDto { MonthlyBudget = 3500000 };
             var onlineUserIds = connectedClients.Values.ToHashSet();
+            var userAvatarCache = new Dictionary<int, string>();
+
+            string ResolveAvatarBase64(int uid, string? avatarPath)
+            {
+                if (userAvatarCache.TryGetValue(uid, out string? cached))
+                    return cached;
+                string b64 = ReadImageFileAsBase64(avatarPath ?? "");
+                userAvatarCache[uid] = b64;
+                return b64;
+            }
 
             using (SqlConnection conn = new SqlConnection(dbConnStr))
             {
                 conn.Open();
 
-                // 1. Lấy tổng hạn mức tháng & hạn mức từng danh mục của user
-                using (SqlCommand cmdB = new SqlCommand("SELECT ISNULL(MonthlyBudget, 3500000) FROM Users WHERE UserID = @uid", conn))
+                // 1. Lấy hồ sơ, tổng hạn mức tháng & hạn mức từng danh mục của user
+                using (SqlCommand cmdB = new SqlCommand("SELECT Username, FullName, ISNULL(MonthlyBudget, 3500000), ISNULL(AvatarPath, '') FROM Users WHERE UserID = @uid", conn))
                 {
                     cmdB.Parameters.AddWithValue("@uid", userId);
-                    object? bObj = cmdB.ExecuteScalar();
-                    if (bObj != null && bObj != DBNull.Value) res.MonthlyBudget = Convert.ToInt32(bObj);
+                    using (SqlDataReader r = cmdB.ExecuteReader())
+                    {
+                        if (r.Read())
+                        {
+                            res.MyUsername = r.IsDBNull(0) ? "" : r.GetString(0);
+                            res.MyFullName = (r.IsDBNull(1) ? "" : r.GetString(1)).Replace(" (Bạn)", "").Trim();
+                            res.MonthlyBudget = r.IsDBNull(2) ? 3500000 : r.GetInt32(2);
+                            string myAvtPath = r.IsDBNull(3) ? "" : r.GetString(3);
+                            res.MyAvatarBase64 = ResolveAvatarBase64(userId, myAvtPath);
+                        }
+                    }
                 }
 
                 using (SqlCommand cmdCB = new SqlCommand("SELECT Category, BudgetLimit FROM UserCategoryBudgets WHERE UserID = @uid", conn))
@@ -210,7 +231,7 @@ namespace PocketLog.Server
                 }
 
                 // 3. Phân loại toàn bộ người dùng khác thành Bạn bè (MyFriends) & Gợi ý kết bạn (SuggestedUsers)
-                string allOtherUsersSql = "SELECT UserID, Username, FullName FROM Users WHERE UserID <> @uid ORDER BY FullName ASC";
+                string allOtherUsersSql = "SELECT UserID, Username, FullName, ISNULL(AvatarPath, '') FROM Users WHERE UserID <> @uid ORDER BY FullName ASC";
                 using (SqlCommand cmdU = new SqlCommand(allOtherUsersSql, conn))
                 {
                     cmdU.Parameters.AddWithValue("@uid", userId);
@@ -221,6 +242,7 @@ namespace PocketLog.Server
                             int uid = r.GetInt32(0);
                             string uname = r["Username"]?.ToString() ?? "";
                             string fname = (r["FullName"]?.ToString() ?? uname).Replace(" (Bạn)", "").Trim();
+                            string avatarB64 = ResolveAvatarBase64(uid, r.IsDBNull(3) ? "" : r.GetString(3));
                             bool isOnline = onlineUserIds.Contains(uid);
                             string status = friendIds.Contains(uid)
                                 ? "Friend"
@@ -236,7 +258,8 @@ namespace PocketLog.Server
                                 Username = "@" + uname,
                                 FullName = fname,
                                 IsOnline = isOnline,
-                                FriendStatus = status
+                                FriendStatus = status,
+                                AvatarBase64 = avatarB64
                             };
 
                             if (friendIds.Contains(uid))
@@ -254,7 +277,8 @@ namespace PocketLog.Server
                                         Username = "@" + uname,
                                         FullName = fname,
                                         IsOnline = isOnline,
-                                        CreatedAt = reqTime
+                                        CreatedAt = reqTime,
+                                        AvatarBase64 = avatarB64
                                     });
                                 }
                             }
@@ -264,7 +288,7 @@ namespace PocketLog.Server
 
                 // 4. Lấy bài đăng của bản thân hoặc bạn bè đã kết nối
                 string postSql = @"SELECT p.PostID, p.UserID, u.FullName, p.ImagePath, p.Caption, p.IsExpenseTracked, p.TotalAmount, p.CreatedAt,
-                                          i.ItemName, i.Category
+                                          i.ItemName, i.Category, ISNULL(u.AvatarPath, '')
                                    FROM ExpensePosts p
                                    INNER JOIN Users u ON p.UserID = u.UserID
                                    LEFT JOIN ExpenseItems i ON p.PostID = i.PostID
@@ -282,12 +306,14 @@ namespace PocketLog.Server
                         string imgPath = r["ImagePath"]?.ToString() ?? "";
                         DateTime createdAt = r["CreatedAt"] != DBNull.Value ? Convert.ToDateTime(r["CreatedAt"]) : DateTime.Now;
                         string authorName = (r["FullName"]?.ToString() ?? "").Replace(" (Bạn)", "").Trim();
+                        string authorAvatarB64 = ResolveAvatarBase64(authorId, r.IsDBNull(10) ? "" : r.GetString(10));
 
                         res.Posts.Add(new PostDto
                         {
                             PostId = postId,
                             AuthorId = authorId,
                             AuthorName = authorName,
+                            AuthorAvatarBase64 = authorAvatarB64,
                             IsAuthorOnline = onlineUserIds.Contains(authorId),
                             ImageBase64 = ReadImageFileAsBase64(imgPath),
                             CaptionInside = r["Caption"]?.ToString() ?? "",
@@ -302,9 +328,13 @@ namespace PocketLog.Server
 
                 foreach (var post in res.Posts)
                 {
-                    string tagSql = @"SELECT u.FullName FROM SplitBills s
-                                      INNER JOIN Users u ON s.DebtorID = u.UserID
-                                      WHERE s.PostID = @pid";
+                    string tagSql = @"SELECT DISTINCT u.UserID, u.FullName
+                                      FROM (
+                                          SELECT UserID FROM PostTags WHERE PostID = @pid
+                                          UNION
+                                          SELECT DebtorID AS UserID FROM SplitBills WHERE PostID = @pid
+                                      ) t
+                                      INNER JOIN Users u ON t.UserID = u.UserID";
                     using (SqlCommand cmdT = new SqlCommand(tagSql, conn))
                     {
                         cmdT.Parameters.AddWithValue("@pid", post.PostId);
@@ -312,7 +342,7 @@ namespace PocketLog.Server
                         {
                             while (r.Read())
                             {
-                                string taggedName = r.GetString(0).Replace(" (Bạn)", "").Trim();
+                                string taggedName = r.GetString(1).Replace(" (Bạn)", "").Trim();
                                 post.TaggedFriends.Add(taggedName);
                             }
                         }
@@ -422,6 +452,7 @@ namespace PocketLog.Server
         private void SaveNewPostToSql(PostDto dto)
         {
             string savedFileName = SaveBase64ToImageFile(dto.ImageBase64, "post");
+            int safeAmount = dto.HasTag ? Math.Max(0, dto.Amount) : 0;
 
             using (SqlConnection conn = new SqlConnection(dbConnStr))
             {
@@ -436,8 +467,48 @@ namespace PocketLog.Server
                     cmd.Parameters.AddWithValue("@img", savedFileName);
                     cmd.Parameters.AddWithValue("@cap", dto.CaptionInside);
                     cmd.Parameters.AddWithValue("@tracked", dto.HasTag ? 1 : 0);
-                    cmd.Parameters.AddWithValue("@amt", dto.Amount);
+                    cmd.Parameters.AddWithValue("@amt", safeAmount);
                     newPostId = Convert.ToInt32(cmd.ExecuteScalar());
+                }
+
+                if (newPostId > 0 && dto.TaggedFriends != null && dto.TaggedFriends.Count > 0)
+                {
+                    var taggedUserIds = new HashSet<int>();
+                    foreach (string friendName in dto.TaggedFriends)
+                    {
+                        int? taggedUid = GetUserIdByName(conn, friendName);
+                        if (taggedUid.HasValue && taggedUid.Value != dto.AuthorId && taggedUserIds.Add(taggedUid.Value))
+                        {
+                            string insertTag = @"IF NOT EXISTS (SELECT 1 FROM PostTags WHERE PostID = @pid AND UserID = @uid)
+                                                 INSERT INTO PostTags (PostID, UserID) VALUES (@pid, @uid);";
+                            using (SqlCommand cmdTag = new SqlCommand(insertTag, conn))
+                            {
+                                cmdTag.Parameters.AddWithValue("@pid", newPostId);
+                                cmdTag.Parameters.AddWithValue("@uid", taggedUid.Value);
+                                cmdTag.ExecuteNonQuery();
+                            }
+                        }
+                    }
+
+                    if (dto.HasTag && safeAmount > 0 && taggedUserIds.Count > 0)
+                    {
+                        int share = safeAmount / (taggedUserIds.Count + 1);
+                        if (share > 0)
+                        {
+                            foreach (int debtorId in taggedUserIds)
+                            {
+                                string insertSplit = @"INSERT INTO SplitBills (PostID, DebtorID, AmountOwed, IsPaid, StatusNote, CreatedAt)
+                                                       VALUES (@pid, @did, @owed, 0, N'Chưa đính kèm ảnh chuyển khoản', GETDATE())";
+                                using (SqlCommand cmdS = new SqlCommand(insertSplit, conn))
+                                {
+                                    cmdS.Parameters.AddWithValue("@pid", newPostId);
+                                    cmdS.Parameters.AddWithValue("@did", debtorId);
+                                    cmdS.Parameters.AddWithValue("@owed", share);
+                                    cmdS.ExecuteNonQuery();
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (dto.HasTag && newPostId > 0)
@@ -448,33 +519,9 @@ namespace PocketLog.Server
                     {
                         cmdI.Parameters.AddWithValue("@pid", newPostId);
                         cmdI.Parameters.AddWithValue("@name", dto.NoteTop);
-                        cmdI.Parameters.AddWithValue("@amt", dto.Amount);
+                        cmdI.Parameters.AddWithValue("@amt", safeAmount);
                         cmdI.Parameters.AddWithValue("@cat", dto.Category);
                         cmdI.ExecuteNonQuery();
-                    }
-
-                    if (dto.TaggedFriends != null && dto.TaggedFriends.Count > 0 && dto.Amount > 0)
-                    {
-                        int share = dto.Amount / (dto.TaggedFriends.Count + 1);
-                        if (share > 0)
-                        {
-                            foreach (string friendName in dto.TaggedFriends)
-                            {
-                                int? debtorId = GetUserIdByName(conn, friendName);
-                                if (debtorId.HasValue && debtorId.Value != dto.AuthorId)
-                                {
-                                    string insertSplit = @"INSERT INTO SplitBills (PostID, DebtorID, AmountOwed, IsPaid, StatusNote, CreatedAt)
-                                                           VALUES (@pid, @did, @owed, 0, N'Chưa đính kèm ảnh chuyển khoản', GETDATE())";
-                                    using (SqlCommand cmdS = new SqlCommand(insertSplit, conn))
-                                    {
-                                        cmdS.Parameters.AddWithValue("@pid", newPostId);
-                                        cmdS.Parameters.AddWithValue("@did", debtorId.Value);
-                                        cmdS.Parameters.AddWithValue("@owed", share);
-                                        cmdS.ExecuteNonQuery();
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -804,12 +851,150 @@ ELSE
             }
         }
 
+        private UpdateProfileResponseDto UpdateUserProfileInSql(UpdateProfileRequestDto req)
+        {
+            if (req == null || req.UserId <= 0)
+            {
+                return new UpdateProfileResponseDto { Success = false, Message = "Phiên đăng nhập không hợp lệ!" };
+            }
+
+            using (SqlConnection conn = new SqlConnection(dbConnStr))
+            {
+                conn.Open();
+
+                string currentUsername = "";
+                string currentFullName = "";
+                string currentAvatarPath = "";
+                using (SqlCommand getCmd = new SqlCommand("SELECT Username, FullName, ISNULL(AvatarPath, '') FROM Users WHERE UserID = @uid", conn))
+                {
+                    getCmd.Parameters.AddWithValue("@uid", req.UserId);
+                    using (SqlDataReader r = getCmd.ExecuteReader())
+                    {
+                        if (!r.Read())
+                        {
+                            return new UpdateProfileResponseDto { Success = false, Message = "Không tìm thấy tài khoản!" };
+                        }
+                        currentUsername = r.GetString(0);
+                        currentFullName = r.GetString(1).Replace(" (Bạn)", "").Trim();
+                        currentAvatarPath = r.IsDBNull(2) ? "" : r.GetString(2);
+                    }
+                }
+
+                string nextFullName = currentFullName;
+                if (req.UpdateFullName)
+                {
+                    string cleanName = (req.NewFullName ?? "").Replace(" (Bạn)", "").Trim();
+                    if (string.IsNullOrWhiteSpace(cleanName))
+                    {
+                        return new UpdateProfileResponseDto { Success = false, Message = "Tên hiển thị không được để trống!" };
+                    }
+                    nextFullName = cleanName.Length > 100 ? cleanName.Substring(0, 100) : cleanName;
+                }
+
+                string nextUsername = currentUsername;
+                if (req.UpdateUsername)
+                {
+                    string rawId = (req.NewUsername ?? "").Trim().TrimStart('@');
+                    string cleanId = rawId.ToLowerInvariant().Replace(" ", "");
+                    if (string.IsNullOrWhiteSpace(cleanId) || cleanId.Length < 2)
+                    {
+                        return new UpdateProfileResponseDto { Success = false, Message = "ID người dùng phải có ít nhất 2 ký tự (không khoảng trắng)!" };
+                    }
+                    if (cleanId.Length > 50)
+                    {
+                        return new UpdateProfileResponseDto { Success = false, Message = "ID người dùng tối đa 50 ký tự!" };
+                    }
+
+                    using (SqlCommand chk = new SqlCommand("SELECT COUNT(1) FROM Users WHERE LOWER(Username) = @u AND UserID <> @uid", conn))
+                    {
+                        chk.Parameters.AddWithValue("@u", cleanId);
+                        chk.Parameters.AddWithValue("@uid", req.UserId);
+                        if (Convert.ToInt32(chk.ExecuteScalar()) > 0)
+                        {
+                            return new UpdateProfileResponseDto { Success = false, Message = $"ID @{cleanId} đã có người sử dụng! Vui lòng chọn ID khác." };
+                        }
+                    }
+                    nextUsername = cleanId;
+                }
+
+                string nextAvatarPath = currentAvatarPath;
+                if (req.UpdateAvatar)
+                {
+                    if (string.IsNullOrWhiteSpace(req.NewAvatarBase64))
+                    {
+                        nextAvatarPath = "";
+                    }
+                    else
+                    {
+                        try
+                        {
+                            byte[] rawBytes = Convert.FromBase64String(req.NewAvatarBase64);
+                            if (rawBytes.Length > 2 * 1024 * 1024)
+                            {
+                                return new UpdateProfileResponseDto { Success = false, Message = "Ảnh đại diện quá lớn (tối đa 2MB)!" };
+                            }
+                        }
+                        catch
+                        {
+                            return new UpdateProfileResponseDto { Success = false, Message = "Ảnh đại diện không hợp lệ!" };
+                        }
+
+                        string savedFile = SaveBase64ToImageFile(req.NewAvatarBase64, $"avatar_{req.UserId}");
+                        if (string.IsNullOrEmpty(savedFile))
+                        {
+                            return new UpdateProfileResponseDto { Success = false, Message = "Không thể lưu ảnh đại diện!" };
+                        }
+                        nextAvatarPath = savedFile;
+                    }
+                }
+
+                using (SqlCommand upd = new SqlCommand("UPDATE Users SET Username = @u, FullName = @fn, AvatarPath = @av WHERE UserID = @uid", conn))
+                {
+                    upd.Parameters.AddWithValue("@u", nextUsername);
+                    upd.Parameters.AddWithValue("@fn", nextFullName);
+                    upd.Parameters.AddWithValue("@av", string.IsNullOrEmpty(nextAvatarPath) ? (object)DBNull.Value : nextAvatarPath);
+                    upd.Parameters.AddWithValue("@uid", req.UserId);
+                    upd.ExecuteNonQuery();
+                }
+
+                if (req.UpdateAvatar && !string.IsNullOrEmpty(currentAvatarPath) &&
+                    !string.Equals(currentAvatarPath, nextAvatarPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeleteStorageFile(currentAvatarPath);
+                }
+
+                return new UpdateProfileResponseDto
+                {
+                    Success = true,
+                    Message = "Đã cập nhật hồ sơ thành công!",
+                    UserId = req.UserId,
+                    Username = nextUsername,
+                    FullName = nextFullName,
+                    AvatarBase64 = string.IsNullOrEmpty(nextAvatarPath) ? "" : ReadImageFileAsBase64(nextAvatarPath)
+                };
+            }
+        }
+
+        private void TryDeleteStorageFile(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName)) return;
+            try
+            {
+                string safeName = Path.GetFileName(fileName);
+                if (string.IsNullOrEmpty(safeName)) return;
+                string fullPath = Path.Combine(storageFolder, safeName);
+                if (File.Exists(fullPath)) File.Delete(fullPath);
+            }
+            catch { }
+        }
+
         private string ReadImageFileAsBase64(string fileName)
         {
             if (string.IsNullOrEmpty(fileName)) return "";
             try
             {
-                string fullPath = Path.Combine(storageFolder, fileName);
+                string safeName = Path.GetFileName(fileName);
+                string fullPath = Path.Combine(storageFolder, safeName);
                 if (!File.Exists(fullPath)) return "";
                 return Convert.ToBase64String(File.ReadAllBytes(fullPath));
             }

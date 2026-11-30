@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS Users (
     Username TEXT NOT NULL UNIQUE,
     PasswordHash TEXT NOT NULL,
     FullName TEXT NOT NULL,
-    MonthlyBudget INTEGER DEFAULT 3500000
+    MonthlyBudget INTEGER DEFAULT 3500000,
+    AvatarPath TEXT NULL
 );
 CREATE TABLE IF NOT EXISTS Friendships (
     FriendshipID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -129,10 +130,36 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
     Content TEXT NOT NULL,
     IsRead INTEGER DEFAULT 0,
     CreatedAt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS PostTags (
+    PostID INTEGER NOT NULL REFERENCES ExpensePosts(PostID),
+    UserID INTEGER NOT NULL REFERENCES Users(UserID),
+    PRIMARY KEY (PostID, UserID)
 );";
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = schemaSql;
                 cmd.ExecuteNonQuery();
+
+                bool hasAvatarPath = false;
+                using (var colCmd = conn.CreateCommand())
+                {
+                    colCmd.CommandText = "PRAGMA table_info(Users);";
+                    using var r = colCmd.ExecuteReader();
+                    while (r.Read())
+                    {
+                        if (string.Equals(r["name"]?.ToString(), "AvatarPath", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hasAvatarPath = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hasAvatarPath)
+                {
+                    using var alterCmd = conn.CreateCommand();
+                    alterCmd.CommandText = "ALTER TABLE Users ADD COLUMN AvatarPath TEXT NULL;";
+                    alterCmd.ExecuteNonQuery();
+                }
             }
         }
 
@@ -155,20 +182,19 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
                 {
                     using (var chk = conn.CreateCommand())
                     {
-                        chk.CommandText = "SELECT COUNT(1) FROM Users WHERE VN_LOWER(Username) = @u OR VN_LOWER(FullName) = @raw";
+                        chk.CommandText = "SELECT COUNT(1) FROM Users WHERE VN_LOWER(Username) = @u";
                         chk.Parameters.AddWithValue("@u", cleanUsername);
-                        chk.Parameters.AddWithValue("@raw", rawLower);
                         if (Convert.ToInt32(chk.ExecuteScalar()) > 0)
                         {
                             return new LoginResponseDto
                             {
                                 Success = false,
-                                Message = "Tài khoản này đã tồn tại! Vui lòng chọn Đăng nhập."
+                                Message = "ID người dùng này đã tồn tại! Vui lòng chọn ID khác hoặc Đăng nhập."
                             };
                         }
                     }
 
-                    int initBudget = req.InitialBudget > 0 ? req.InitialBudget : 3500000;
+                    int initBudget = req.InitialBudget >= 0 ? req.InitialBudget : 0;
                     string displayFullName = string.IsNullOrWhiteSpace(req.FullName) ? rawInput : req.FullName.Trim();
                     string passHash = ServerCommon.HashPassword(passInput);
 
@@ -195,7 +221,7 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
                 else
                 {
                     using var cmd = conn.CreateCommand();
-                    cmd.CommandText = @"SELECT UserID, Username, FullName, IFNULL(MonthlyBudget, 3500000), PasswordHash
+                    cmd.CommandText = @"SELECT UserID, Username, FullName, IFNULL(MonthlyBudget, 3500000), PasswordHash, IFNULL(AvatarPath, '')
                                         FROM Users
                                         WHERE VN_LOWER(Username) = @u OR VN_LOWER(Username) = @raw OR VN_LOWER(FullName) = @raw
                                         ORDER BY CASE WHEN VN_LOWER(Username) = @u THEN 0
@@ -219,6 +245,7 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
                     string fname = r.GetString(2).Replace(" (Bạn)", "").Trim();
                     int budget = r.GetInt32(3);
                     string storedHash = r.GetString(4);
+                    string avatarPath = r.IsDBNull(5) ? "" : r.GetString(5);
 
                     if (!ServerCommon.VerifyPassword(passInput, storedHash))
                     {
@@ -236,6 +263,7 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
                         Username = uname,
                         FullName = fname,
                         MonthlyBudget = budget,
+                        AvatarBase64 = ServerCommon.ReadImageFileAsBase64(storageFolder, avatarPath),
                         Message = "OK"
                     };
                 }
@@ -245,14 +273,30 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
         public SyncDataResponseDto BuildSyncDataForUser(int userId, HashSet<int> onlineUserIds)
         {
             var res = new SyncDataResponseDto { MonthlyBudget = 3500000 };
+            var userAvatarCache = new Dictionary<int, string>();
+            string ResolveAvatarBase64(int uid, string? avatarPath)
+            {
+                if (userAvatarCache.TryGetValue(uid, out string? cached))
+                    return cached;
+                string b64 = ServerCommon.ReadImageFileAsBase64(storageFolder, avatarPath);
+                userAvatarCache[uid] = b64;
+                return b64;
+            }
+
             using var conn = OpenConnection();
 
             using (var cmdB = conn.CreateCommand())
             {
-                cmdB.CommandText = "SELECT IFNULL(MonthlyBudget, 3500000) FROM Users WHERE UserID = @uid";
+                cmdB.CommandText = "SELECT Username, FullName, IFNULL(MonthlyBudget, 3500000), IFNULL(AvatarPath, '') FROM Users WHERE UserID = @uid";
                 cmdB.Parameters.AddWithValue("@uid", userId);
-                object? bObj = cmdB.ExecuteScalar();
-                if (bObj != null && bObj != DBNull.Value) res.MonthlyBudget = Convert.ToInt32(bObj);
+                using var r = cmdB.ExecuteReader();
+                if (r.Read())
+                {
+                    res.MyUsername = r.IsDBNull(0) ? "" : r.GetString(0);
+                    res.MyFullName = (r.IsDBNull(1) ? "" : r.GetString(1)).Replace(" (Bạn)", "").Trim();
+                    res.MonthlyBudget = r.IsDBNull(2) ? 3500000 : r.GetInt32(2);
+                    res.MyAvatarBase64 = ResolveAvatarBase64(userId, r.IsDBNull(3) ? "" : r.GetString(3));
+                }
             }
 
             using (var cmdCB = conn.CreateCommand())
@@ -294,7 +338,7 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
 
             using (var cmdU = conn.CreateCommand())
             {
-                cmdU.CommandText = "SELECT UserID, Username, FullName FROM Users WHERE UserID <> @uid ORDER BY FullName ASC";
+                cmdU.CommandText = "SELECT UserID, Username, FullName, IFNULL(AvatarPath, '') FROM Users WHERE UserID <> @uid ORDER BY FullName ASC";
                 cmdU.Parameters.AddWithValue("@uid", userId);
                 using var r = cmdU.ExecuteReader();
                 while (r.Read())
@@ -302,6 +346,7 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
                     int uid = r.GetInt32(0);
                     string uname = r.GetString(1);
                     string fname = r.GetString(2).Replace(" (Bạn)", "").Trim();
+                    string avatarB64 = ResolveAvatarBase64(uid, r.IsDBNull(3) ? "" : r.GetString(3));
                     bool isOnline = onlineUserIds.Contains(uid);
                     string status = friendIds.Contains(uid)
                         ? "Friend"
@@ -317,7 +362,8 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
                         Username = "@" + uname,
                         FullName = fname,
                         IsOnline = isOnline,
-                        FriendStatus = status
+                        FriendStatus = status,
+                        AvatarBase64 = avatarB64
                     };
                     if (friendIds.Contains(uid))
                     {
@@ -334,7 +380,8 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
                                 Username = "@" + uname,
                                 FullName = fname,
                                 IsOnline = isOnline,
-                                CreatedAt = reqTime
+                                CreatedAt = reqTime,
+                                AvatarBase64 = avatarB64
                             });
                         }
                     }
@@ -344,7 +391,7 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
             using (var cmdP = conn.CreateCommand())
             {
                 cmdP.CommandText = @"SELECT p.PostID, p.UserID, u.FullName, p.ImagePath, p.Caption, p.IsExpenseTracked, p.TotalAmount, p.CreatedAt,
-                                            i.ItemName, i.Category
+                                            i.ItemName, i.Category, IFNULL(u.AvatarPath, '')
                                      FROM ExpensePosts p
                                      INNER JOIN Users u ON p.UserID = u.UserID
                                      LEFT JOIN ExpenseItems i ON p.PostID = i.PostID
@@ -359,12 +406,14 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
                     string imgPath = r.IsDBNull(3) ? "" : r.GetString(3);
                     DateTime createdAt = ParseStoredDate(r.IsDBNull(7) ? null : r.GetString(7));
                     string authorName = r.GetString(2).Replace(" (Bạn)", "").Trim();
+                    string authorAvatarB64 = ResolveAvatarBase64(authorId, r.IsDBNull(10) ? "" : r.GetString(10));
 
                     res.Posts.Add(new PostDto
                     {
                         PostId = postId,
                         AuthorId = authorId,
                         AuthorName = authorName,
+                        AuthorAvatarBase64 = authorAvatarB64,
                         IsAuthorOnline = onlineUserIds.Contains(authorId),
                         ImageBase64 = ServerCommon.ReadImageFileAsBase64(storageFolder, imgPath),
                         CaptionInside = r.IsDBNull(4) ? "" : r.GetString(4),
@@ -381,14 +430,18 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
             {
                 using (var cmdT = conn.CreateCommand())
                 {
-                    cmdT.CommandText = @"SELECT u.FullName FROM SplitBills s
-                                         INNER JOIN Users u ON s.DebtorID = u.UserID
-                                         WHERE s.PostID = @pid";
+                    cmdT.CommandText = @"SELECT DISTINCT u.UserID, u.FullName
+                                         FROM (
+                                             SELECT UserID FROM PostTags WHERE PostID = @pid
+                                             UNION
+                                             SELECT DebtorID AS UserID FROM SplitBills WHERE PostID = @pid
+                                         ) t
+                                         INNER JOIN Users u ON t.UserID = u.UserID";
                     cmdT.Parameters.AddWithValue("@pid", post.PostId);
                     using var r = cmdT.ExecuteReader();
                     while (r.Read())
                     {
-                        post.TaggedFriends.Add(r.GetString(0).Replace(" (Bạn)", "").Trim());
+                        post.TaggedFriends.Add(r.GetString(1).Replace(" (Bạn)", "").Trim());
                     }
                 }
 
@@ -490,6 +543,7 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
         {
             string savedFileName = ServerCommon.SaveBase64ToImageFile(storageFolder, dto.ImageBase64, "post");
             string nowIso = ServerCommon.NowVn().ToString("yyyy-MM-dd HH:mm:ss");
+            int safeAmount = dto.HasTag ? Math.Max(0, dto.Amount) : 0;
 
             lock (writeLock)
             {
@@ -504,9 +558,45 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
                     cmd.Parameters.AddWithValue("@img", savedFileName);
                     cmd.Parameters.AddWithValue("@cap", dto.CaptionInside ?? "");
                     cmd.Parameters.AddWithValue("@tracked", dto.HasTag ? 1 : 0);
-                    cmd.Parameters.AddWithValue("@amt", dto.Amount);
+                    cmd.Parameters.AddWithValue("@amt", safeAmount);
                     cmd.Parameters.AddWithValue("@now", nowIso);
                     newPostId = Convert.ToInt32(cmd.ExecuteScalar());
+                }
+
+                if (newPostId > 0 && dto.TaggedFriends != null && dto.TaggedFriends.Count > 0)
+                {
+                    var taggedUserIds = new HashSet<int>();
+                    foreach (string friendName in dto.TaggedFriends)
+                    {
+                        int? taggedUid = GetUserIdByName(conn, friendName);
+                        if (taggedUid.HasValue && taggedUid.Value != dto.AuthorId && taggedUserIds.Add(taggedUid.Value))
+                        {
+                            using var cmdTag = conn.CreateCommand();
+                            cmdTag.CommandText = "INSERT OR IGNORE INTO PostTags (PostID, UserID) VALUES (@pid, @uid)";
+                            cmdTag.Parameters.AddWithValue("@pid", newPostId);
+                            cmdTag.Parameters.AddWithValue("@uid", taggedUid.Value);
+                            cmdTag.ExecuteNonQuery();
+                        }
+                    }
+
+                    if (dto.HasTag && safeAmount > 0 && taggedUserIds.Count > 0)
+                    {
+                        int share = safeAmount / (taggedUserIds.Count + 1);
+                        if (share > 0)
+                        {
+                            foreach (int debtorId in taggedUserIds)
+                            {
+                                using var cmdS = conn.CreateCommand();
+                                cmdS.CommandText = @"INSERT INTO SplitBills (PostID, DebtorID, AmountOwed, IsPaid, StatusNote, CreatedAt)
+                                                     VALUES (@pid, @did, @owed, 0, 'Chưa đính kèm ảnh chuyển khoản', @now)";
+                                cmdS.Parameters.AddWithValue("@pid", newPostId);
+                                cmdS.Parameters.AddWithValue("@did", debtorId);
+                                cmdS.Parameters.AddWithValue("@owed", share);
+                                cmdS.Parameters.AddWithValue("@now", nowIso);
+                                cmdS.ExecuteNonQuery();
+                            }
+                        }
+                    }
                 }
 
                 if (dto.HasTag && newPostId > 0)
@@ -517,32 +607,9 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
                                              VALUES (@pid, @name, @amt, @cat, 0.5, 0.5)";
                         cmdI.Parameters.AddWithValue("@pid", newPostId);
                         cmdI.Parameters.AddWithValue("@name", dto.NoteTop ?? "");
-                        cmdI.Parameters.AddWithValue("@amt", dto.Amount);
+                        cmdI.Parameters.AddWithValue("@amt", safeAmount);
                         cmdI.Parameters.AddWithValue("@cat", dto.Category ?? "🍜 Đồ ăn/Thức uống");
                         cmdI.ExecuteNonQuery();
-                    }
-
-                    if (dto.TaggedFriends != null && dto.TaggedFriends.Count > 0 && dto.Amount > 0)
-                    {
-                        int share = dto.Amount / (dto.TaggedFriends.Count + 1);
-                        if (share > 0)
-                        {
-                            foreach (string friendName in dto.TaggedFriends)
-                            {
-                                int? debtorId = GetUserIdByName(conn, friendName);
-                                if (debtorId.HasValue && debtorId.Value != dto.AuthorId)
-                                {
-                                    using var cmdS = conn.CreateCommand();
-                                    cmdS.CommandText = @"INSERT INTO SplitBills (PostID, DebtorID, AmountOwed, IsPaid, StatusNote, CreatedAt)
-                                                         VALUES (@pid, @did, @owed, 0, 'Chưa đính kèm ảnh chuyển khoản', @now)";
-                                    cmdS.Parameters.AddWithValue("@pid", newPostId);
-                                    cmdS.Parameters.AddWithValue("@did", debtorId.Value);
-                                    cmdS.Parameters.AddWithValue("@owed", share);
-                                    cmdS.Parameters.AddWithValue("@now", nowIso);
-                                    cmdS.ExecuteNonQuery();
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -831,6 +898,115 @@ CREATE TABLE IF NOT EXISTS DirectMessages (
             cmd.Parameters.AddWithValue("@ns", noSpace);
             object? val = cmd.ExecuteScalar();
             return val != null && val != DBNull.Value ? Convert.ToInt32(val) : null;
+        }
+
+        public UpdateProfileResponseDto UpdateUserProfile(UpdateProfileRequestDto? req)
+        {
+            if (req == null || req.UserId <= 0)
+                return new UpdateProfileResponseDto { Success = false, Message = "Phiên đăng nhập không hợp lệ!" };
+
+            lock (writeLock)
+            {
+                using var conn = OpenConnection();
+
+                string currentUsername = "";
+                string currentFullName = "";
+                string currentAvatarPath = "";
+                using (var getCmd = conn.CreateCommand())
+                {
+                    getCmd.CommandText = "SELECT Username, FullName, IFNULL(AvatarPath, '') FROM Users WHERE UserID = @uid";
+                    getCmd.Parameters.AddWithValue("@uid", req.UserId);
+                    using var r = getCmd.ExecuteReader();
+                    if (!r.Read())
+                        return new UpdateProfileResponseDto { Success = false, Message = "Không tìm thấy tài khoản!" };
+
+                    currentUsername = r.GetString(0);
+                    currentFullName = r.GetString(1).Replace(" (Bạn)", "").Trim();
+                    currentAvatarPath = r.IsDBNull(2) ? "" : r.GetString(2);
+                }
+
+                string nextFullName = currentFullName;
+                if (req.UpdateFullName)
+                {
+                    string cleanName = (req.NewFullName ?? "").Replace(" (Bạn)", "").Trim();
+                    if (string.IsNullOrWhiteSpace(cleanName))
+                        return new UpdateProfileResponseDto { Success = false, Message = "Tên hiển thị không được để trống!" };
+                    nextFullName = cleanName.Length > 100 ? cleanName.Substring(0, 100) : cleanName;
+                }
+
+                string nextUsername = currentUsername;
+                if (req.UpdateUsername)
+                {
+                    string rawId = (req.NewUsername ?? "").Trim().TrimStart('@');
+                    string cleanId = rawId.ToLowerInvariant().Replace(" ", "");
+                    if (string.IsNullOrWhiteSpace(cleanId) || cleanId.Length < 2)
+                        return new UpdateProfileResponseDto { Success = false, Message = "ID người dùng phải có ít nhất 2 ký tự (không khoảng trắng)!" };
+                    if (cleanId.Length > 50)
+                        return new UpdateProfileResponseDto { Success = false, Message = "ID người dùng tối đa 50 ký tự!" };
+
+                    using var chk = conn.CreateCommand();
+                    chk.CommandText = "SELECT COUNT(1) FROM Users WHERE VN_LOWER(Username) = @u AND UserID <> @uid";
+                    chk.Parameters.AddWithValue("@u", cleanId);
+                    chk.Parameters.AddWithValue("@uid", req.UserId);
+                    if (Convert.ToInt32(chk.ExecuteScalar()) > 0)
+                        return new UpdateProfileResponseDto { Success = false, Message = $"ID @{cleanId} đã có người sử dụng! Vui lòng chọn ID khác." };
+
+                    nextUsername = cleanId;
+                }
+
+                string nextAvatarPath = currentAvatarPath;
+                if (req.UpdateAvatar)
+                {
+                    if (string.IsNullOrWhiteSpace(req.NewAvatarBase64))
+                    {
+                        nextAvatarPath = "";
+                    }
+                    else
+                    {
+                        try
+                        {
+                            byte[] rawBytes = Convert.FromBase64String(req.NewAvatarBase64);
+                            if (rawBytes.Length > 2 * 1024 * 1024)
+                                return new UpdateProfileResponseDto { Success = false, Message = "Ảnh đại diện quá lớn (tối đa 2MB)!" };
+                        }
+                        catch
+                        {
+                            return new UpdateProfileResponseDto { Success = false, Message = "Ảnh đại diện không hợp lệ!" };
+                        }
+
+                        string savedFile = ServerCommon.SaveBase64ToImageFile(storageFolder, req.NewAvatarBase64, $"avatar_{req.UserId}");
+                        if (string.IsNullOrEmpty(savedFile))
+                            return new UpdateProfileResponseDto { Success = false, Message = "Không thể lưu ảnh đại diện!" };
+                        nextAvatarPath = savedFile;
+                    }
+                }
+
+                using (var upd = conn.CreateCommand())
+                {
+                    upd.CommandText = "UPDATE Users SET Username = @u, FullName = @fn, AvatarPath = @av WHERE UserID = @uid";
+                    upd.Parameters.AddWithValue("@u", nextUsername);
+                    upd.Parameters.AddWithValue("@fn", nextFullName);
+                    upd.Parameters.AddWithValue("@av", string.IsNullOrEmpty(nextAvatarPath) ? DBNull.Value : nextAvatarPath);
+                    upd.Parameters.AddWithValue("@uid", req.UserId);
+                    upd.ExecuteNonQuery();
+                }
+
+                if (req.UpdateAvatar && !string.IsNullOrEmpty(currentAvatarPath) &&
+                    !string.Equals(currentAvatarPath, nextAvatarPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    ServerCommon.DeleteImageFileIfExists(storageFolder, currentAvatarPath);
+                }
+
+                return new UpdateProfileResponseDto
+                {
+                    Success = true,
+                    Message = "Đã cập nhật hồ sơ thành công!",
+                    UserId = req.UserId,
+                    Username = nextUsername,
+                    FullName = nextFullName,
+                    AvatarBase64 = string.IsNullOrEmpty(nextAvatarPath) ? "" : ServerCommon.ReadImageFileAsBase64(storageFolder, nextAvatarPath)
+                };
+            }
         }
 
         private static DateTime ParseStoredDate(string? raw)

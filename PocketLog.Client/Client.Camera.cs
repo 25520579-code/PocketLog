@@ -378,7 +378,7 @@ namespace PocketLog.Client
             int w = col.Width;
             int y = 8;
 
-            string selectedCategory = "🍜 Đồ ăn/Thức uống";
+            string selectedCategory = null;
             HashSet<string> taggedFriendNames = new HashSet<string>();
             Image uploadedPhoto = null;
 
@@ -386,13 +386,13 @@ namespace PocketLog.Client
             Color accentIconInk = isDarkMode ? clrAccentSecondary : clrPrimaryGreen;
 
             int initInnerW = Math.Max(200, w - 8);
-            var badgeLiveTop = MakeBtn("Ăn uống (Cá nhân)", 4, y, initInnerW, 34, 17, clrSoftGreenBg, accentInk, clrSoftGreenBorder, 1, 8.8F);
+            var badgeLiveTop = MakeBtn("Ảnh khoảnh khắc Pocket (Không tính chi tiêu)", 4, y, initInnerW, 34, 17, clrInputBg, clrIndigo, clrBorderLight, 1, 8.8F);
             badgeLiveTop.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             badgeLiveTop.Cursor = Cursors.Default;
             badgeLiveTop.TabStop = false;
-            badgeLiveTop.HoverState.FillColor = clrSoftGreenBg;
-            badgeLiveTop.HoverState.BorderColor = clrSoftGreenBorder;
-            AttachBtnIcon(badgeLiveTop, UiIcon.Food, accentIconInk, 16);
+            badgeLiveTop.HoverState.FillColor = clrInputBg;
+            badgeLiveTop.HoverState.BorderColor = clrBorderLight;
+            AttachBtnIcon(badgeLiveTop, UiIcon.Camera, clrIndigo, 16);
             col.Controls.Add(badgeLiveTop);
             y += 42;
 
@@ -552,7 +552,9 @@ namespace PocketLog.Client
             col.Controls.Add(pnlViewfinder);
             y += initViewfinderH + 10;
 
-            Action<Image, string> applyCustomImageToViewfinder = (img, statusText) =>
+            Action resetExpenseTagAfterPhotoPicked = null;
+
+            Action<Image, string, bool> applyCustomImageToViewfinder = (img, statusText, resetExpenseTag) =>
             {
                 if (img == null) return;
                 StopWebcam();
@@ -569,6 +571,10 @@ namespace PocketLog.Client
 
                 oldPreview?.Dispose();
                 setCamStateBadge(statusText, theme.AccentPrimary);
+                if (resetExpenseTag)
+                {
+                    resetExpenseTagAfterPhotoPicked?.Invoke();
+                }
                 InvalidateControlTree(picPreview);
             };
 
@@ -612,7 +618,7 @@ namespace PocketLog.Client
                 Image pastedImg = TryGetImageFromClipboard();
                 if (pastedImg != null)
                 {
-                    applyCustomImageToViewfinder(pastedImg, "Đã dán ảnh");
+                    applyCustomImageToViewfinder(pastedImg, "Đã dán ảnh", true);
                     pastedImg.Dispose();
                 }
                 else
@@ -671,6 +677,7 @@ namespace PocketLog.Client
                         badgeCamState.BringToFront();
                         btnSwitchCam.BringToFront();
                         setCamStateBadge("Đã chụp", theme.AccentPrimary);
+                        resetExpenseTagAfterPhotoPicked?.Invoke();
                         InvalidateControlTree(picPreview);
                     }
                     else
@@ -701,7 +708,7 @@ namespace PocketLog.Client
                     if (ofd.ShowDialog() == DialogResult.OK)
                     {
                         using var fileImg = Image.FromFile(ofd.FileName);
-                        applyCustomImageToViewfinder(fileImg, "Đã chọn ảnh");
+                        applyCustomImageToViewfinder(fileImg, "Đã chọn ảnh", true);
                     }
                 }
             };
@@ -936,7 +943,9 @@ namespace PocketLog.Client
             {
                 if (string.IsNullOrEmpty(selectedCategory))
                 {
-                    badgeLiveTop.Text = "Ảnh khoảnh khắc Pocket (Không tính chi tiêu)";
+                    badgeLiveTop.Text = taggedFriendNames.Count == 0
+                        ? "Ảnh khoảnh khắc Pocket (Không tính chi tiêu)"
+                        : $"Ảnh khoảnh khắc Pocket (Tag {taggedFriendNames.Count} bạn • Không tính tiền)";
                     badgeLiveTop.FillColor = clrInputBg;
                     badgeLiveTop.ForeColor = clrIndigo;
                     badgeLiveTop.BorderColor = clrBorderLight;
@@ -947,9 +956,11 @@ namespace PocketLog.Client
                         AttachBtnIcon(badgeLiveTop, UiIcon.Camera, clrIndigo, 15);
                         lastPreviewIconKey = "__NONE__";
                     }
+                    lblTagFriends.Text = "Gắn tag bạn bè (Không tính tiền)";
                     txtNoteTop.Enabled = false;
                     txtAmountNum.Enabled = false;
-                    flowFriends.Enabled = false;
+                    txtAmountNum.PlaceholderText = "Không tính tiền";
+                    flowFriends.Enabled = true;
                 }
                 else
                 {
@@ -985,10 +996,20 @@ namespace PocketLog.Client
                         AttachBtnIcon(badgeLiveTop, GetCategoryIcon(selectedCategory), accentIconInk, 15);
                         lastPreviewIconKey = selectedCategory;
                     }
+                    lblTagFriends.Text = "Gắn tag bạn bè (Bỏ trống = Cá nhân)";
                     txtNoteTop.Enabled = true;
                     txtAmountNum.Enabled = true;
+                    txtAmountNum.PlaceholderText = "Thêm số tiền";
                     flowFriends.Enabled = true;
                 }
+            };
+
+            resetExpenseTagAfterPhotoPicked = () =>
+            {
+                selectedCategory = null;
+                refreshCategoryStyles();
+                UpdateNotePlaceholderForCategory(null);
+                updatePreview();
             };
 
             Action populateFriendChips = () =>
@@ -1082,6 +1103,7 @@ namespace PocketLog.Client
                 catGrid.Controls.Add(btnCat, i % 3, i / 3);
             }
             refreshCategoryStyles();
+            UpdateNotePlaceholderForCategory(selectedCategory);
 
             btnNoTag.Click += (s, e) =>
             {
@@ -1170,7 +1192,7 @@ namespace PocketLog.Client
                     AuthorId = currentUserId,
                     AuthorName = currentFullName,
                     HasTag = hasTag,
-                    TaggedFriends = hasTag ? taggedFriendNames.ToList() : new List<string>(),
+                    TaggedFriends = taggedFriendNames.ToList(),
                     Category = hasTag ? selectedCategory : "",
                     NoteTop = formattedNoteTop,
                     CaptionInside = string.IsNullOrWhiteSpace(txtCaption.Text) ? "Khoảnh khắc mới" : txtCaption.Text.Trim(),
@@ -1306,7 +1328,7 @@ namespace PocketLog.Client
 
                 if (draft.UploadedPhoto != null)
                 {
-                    applyCustomImageToViewfinder(draft.UploadedPhoto, "Đã chụp");
+                    applyCustomImageToViewfinder(draft.UploadedPhoto, "Đã chụp", false);
                 }
             };
 

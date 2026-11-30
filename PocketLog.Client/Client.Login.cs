@@ -156,6 +156,7 @@ namespace PocketLog.Client
 
         private void ShowAuthScreen(string initialNotice = "")
         {
+            CloseUserProfileMenu();
             ClearAllTabPanes();
             activeTabName = "AUTH";
             pnlBottomNav.Visible = false;
@@ -813,6 +814,7 @@ namespace PocketLog.Client
 
         private void DisconnectAndLogout()
         {
+            CloseUserProfileMenu();
             CloseChatWindow();
             StopWebcam();
             CloseCurrentSocket();
@@ -824,6 +826,8 @@ namespace PocketLog.Client
             currentUserId = 0;
             currentUsername = "";
             currentFullName = "";
+            currentAvatarBase64 = "";
+            currentAvatarImage = null;
             ShowAuthScreen();
         }
     }

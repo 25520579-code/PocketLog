@@ -49,7 +49,8 @@ namespace PocketLog.Client
             Tag, Receipt, Food, Fuel, Shirt, Home, Cart, Book,
             ChevronDown, ChevronUp, ChevronLeft,
             Moon, Sun, Eye, EyeOff,
-            Heart, HeartFilled, ArrowRight, Chat
+            Heart, HeartFilled, ArrowRight, Chat,
+            Edit, IdBadge
         }
 
         private Guna2BorderlessForm borderlessForm;
@@ -83,7 +84,10 @@ namespace PocketLog.Client
         private int currentUserId = 0;
         private string currentUsername = "";
         private string currentFullName = "";
+        private string currentAvatarBase64 = "";
+        private Image currentAvatarImage;
         private string headerUserFullName = "";
+        private bool isHeaderUserHovered = false;
         private MouseWheelScrollFilter wheelScrollFilter;
         private bool wheelFilterRegistered;
 
@@ -123,6 +127,8 @@ namespace PocketLog.Client
             public string Handle { get; set; } = "";
             public bool IsOnline { get; set; }
             public string FriendStatus { get; set; } = "Friend"; // "Friend" | "OutgoingPending" | "IncomingPending" | "None"
+            public string AvatarBase64 { get; set; } = "";
+            public Image AvatarImage { get; set; }
         }
 
         public class LocketPost
@@ -140,6 +146,7 @@ namespace PocketLog.Client
             public string Emoji { get; set; } = "📷";
             public Color PhotoBg { get; set; }
             public Image CustomImage { get; set; }
+            public Image AuthorAvatarImage { get; set; }
         }
 
         public class TaggedDebtItem
@@ -170,6 +177,7 @@ namespace PocketLog.Client
         private readonly Dictionary<string, int> categoryBudgets = new Dictionary<string, int>();
         private readonly Dictionary<string, Image> postImageCache = new Dictionary<string, Image>();
         private readonly Dictionary<string, Image> proofImageCache = new Dictionary<string, Image>();
+        private readonly Dictionary<string, Image> avatarImageCache = new Dictionary<string, Image>();
 
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int TenthsPt, int Style, bool SemiBold), Font> PaintFontCache
             = new System.Collections.Concurrent.ConcurrentDictionary<(int, int, bool), Font>();
@@ -353,6 +361,16 @@ namespace PocketLog.Client
             }
             proofImageCache.Clear();
 
+            foreach (var img in avatarImageCache.Values)
+            {
+                if (img != null && disposedSet.Add(img))
+                {
+                    try { img.Dispose(); } catch { }
+                }
+            }
+            avatarImageCache.Clear();
+            currentAvatarImage = null;
+
             foreach (var p in posts)
             {
                 if (p.CustomImage != null && disposedSet.Add(p.CustomImage))
@@ -360,6 +378,7 @@ namespace PocketLog.Client
                     try { p.CustomImage.Dispose(); } catch { }
                 }
                 p.CustomImage = null;
+                p.AuthorAvatarImage = null;
             }
             posts.Clear();
 
@@ -377,6 +396,7 @@ namespace PocketLog.Client
             {
                 knownPostImageKeys.Clear();
                 knownProofImageKeys.Clear();
+                knownAvatarImageKeys.Clear();
             }
         }
 
@@ -398,8 +418,66 @@ namespace PocketLog.Client
                 lblHeaderUser.Text = clean;
                 pnlHeaderUserChip.Visible = true;
                 btnLogoutTop.Visible = true;
+                avtHeaderUser.Invalidate();
+                pnlHeaderUserChip.Invalidate();
             }
             LayoutHeaderControls();
+        }
+
+        protected static void PaintCircularAvatar(
+            Graphics g,
+            RectangleF bounds,
+            Image avatarImg,
+            string initial,
+            Color fillColor,
+            Font font)
+        {
+            if (g == null || bounds.Width < 2f || bounds.Height < 2f) return;
+
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            if (avatarImg != null)
+            {
+                GraphicsState saved = g.Save();
+                try
+                {
+                    using var clipPath = new GraphicsPath();
+                    clipPath.AddEllipse(bounds);
+                    g.SetClip(clipPath, CombineMode.Intersect);
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+
+                    int side = Math.Min(avatarImg.Width, avatarImg.Height);
+                    if (side > 0)
+                    {
+                        float sx = (avatarImg.Width - side) / 2f;
+                        float sy = (avatarImg.Height - side) / 2f;
+                        g.DrawImage(avatarImg, bounds, new RectangleF(sx, sy, side, side), GraphicsUnit.Pixel);
+                        return;
+                    }
+                }
+                catch { }
+                finally
+                {
+                    g.Restore(saved);
+                }
+            }
+
+            using (var brush = new SolidBrush(fillColor))
+            {
+                g.FillEllipse(brush, bounds);
+            }
+
+            if (!string.IsNullOrEmpty(initial) && font != null)
+            {
+                TextRenderer.DrawText(
+                    g,
+                    initial,
+                    font,
+                    Rectangle.Round(bounds),
+                    Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            }
         }
 
         protected static string GetAvatarInitial(string name)
@@ -891,6 +969,26 @@ namespace PocketLog.Client
                         g.FillEllipse(b, s * 0.61f, s * 0.41f, s * 0.08f, s * 0.08f);
                         break;
 
+                    case UiIcon.Edit:
+                        g.DrawPolygon(p, new[]
+                        {
+                            new PointF(s * 0.18f, s * 0.82f),
+                            new PointF(s * 0.22f, s * 0.62f),
+                            new PointF(s * 0.68f, s * 0.16f),
+                            new PointF(s * 0.84f, s * 0.32f),
+                            new PointF(s * 0.38f, s * 0.78f)
+                        });
+                        g.DrawLine(p, s * 0.58f, s * 0.26f, s * 0.74f, s * 0.42f);
+                        break;
+
+                    case UiIcon.IdBadge:
+                        DrawRoundedRect(g, p, s * 0.12f, s * 0.20f, s * 0.76f, s * 0.60f, s * 0.12f);
+                        g.DrawEllipse(p, s * 0.23f, s * 0.33f, s * 0.18f, s * 0.18f);
+                        g.DrawArc(p, s * 0.19f, s * 0.55f, s * 0.26f, s * 0.20f, 180, 180);
+                        g.DrawLine(p, s * 0.53f, s * 0.40f, s * 0.77f, s * 0.40f);
+                        g.DrawLine(p, s * 0.53f, s * 0.56f, s * 0.72f, s * 0.56f);
+                        break;
+
                     default:
                         g.DrawPolygon(p, new[]
                         {
@@ -1376,16 +1474,19 @@ namespace PocketLog.Client
             pnlLogoBadge.MouseDown += BeginDragWindowFromHeader;
             lblBrand.MouseDown += BeginDragWindowFromHeader;
 
-            // Chip tài khoản mềm mại thay cho ký tự 👤 bị cắt góc
+            // Chip tài khoản mềm mại (bấm vào để mở menu đổi tên, đổi ID, đổi avatar)
             pnlHeaderUserChip = new Guna2Panel
             {
                 Location = new Point(150, 12),
                 Size = new Size(132, 34),
                 BorderRadius = 17,
                 FillColor = clrSoftGreenBg,
+                BorderColor = clrSoftGreenBorder,
+                BorderThickness = 1,
                 Visible = false,
                 BackColor = Color.Transparent,
-                UseTransparentBackground = true
+                UseTransparentBackground = true,
+                Cursor = Cursors.Hand
             };
             avtHeaderUser = new Guna2CircleButton
             {
@@ -1400,21 +1501,20 @@ namespace PocketLog.Client
                 UseTransparentBackground = true,
                 BackColor = Color.Transparent,
                 TabStop = false,
-                Cursor = Cursors.Default
+                Cursor = Cursors.Hand
             };
             avtHeaderUser.PressedDepth = 0;
             avtHeaderUser.PressedColor = Color.Transparent;
             avtHeaderUser.Paint += (s, e) =>
             {
-                if (string.IsNullOrEmpty(avtHeaderUser.Text)) return;
-                using Font f = FontBold(8.2F);
-                TextRenderer.DrawText(
+                Font f = GetCachedPaintFont(8.2F, FontStyle.Bold);
+                PaintCircularAvatar(
                     e.Graphics,
+                    new RectangleF(0f, 0f, avtHeaderUser.Width, avtHeaderUser.Height),
+                    currentAvatarImage,
                     avtHeaderUser.Text,
-                    f,
-                    new Rectangle(0, 0, avtHeaderUser.Width, avtHeaderUser.Height),
-                    Color.White,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    clrPrimaryGreen,
+                    f);
             };
             lblHeaderUser = new Label
             {
@@ -1426,8 +1526,65 @@ namespace PocketLog.Client
                 UseMnemonic = false,
                 AutoEllipsis = true,
                 TextAlign = ContentAlignment.MiddleLeft,
-                BackColor = Color.Transparent
+                BackColor = Color.Transparent,
+                Cursor = Cursors.Hand
             };
+            pnlHeaderUserChip.Paint += (s, e) =>
+            {
+                if (pnlHeaderUserChip.Width < 40) return;
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Color chevColor = isDarkMode ? clrAccentSecondary : clrPrimaryGreen;
+                using var pen = new Pen(chevColor, 1.6f)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                    LineJoin = LineJoin.Round
+                };
+                float cx = pnlHeaderUserChip.Width - 13f;
+                float cy = pnlHeaderUserChip.Height / 2f;
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(cx - 3.5f, cy - 1.5f),
+                    new PointF(cx, cy + 2f),
+                    new PointF(cx + 3.5f, cy - 1.5f)
+                });
+            };
+            void UpdateHeaderChipHover(bool hovered)
+            {
+                if (isHeaderUserHovered == hovered || pnlHeaderUserChip == null || pnlHeaderUserChip.IsDisposed)
+                    return;
+                isHeaderUserHovered = hovered;
+                pnlHeaderUserChip.FillColor = hovered
+                    ? BlendControlColor(clrSoftGreenBg, clrPrimaryGreen, isDarkMode ? 0.22f : 0.10f)
+                    : clrSoftGreenBg;
+                pnlHeaderUserChip.BorderColor = hovered ? clrPrimaryGreen : clrSoftGreenBorder;
+            }
+            pnlHeaderUserChip.MouseEnter += (s, e) => UpdateHeaderChipHover(true);
+            avtHeaderUser.MouseEnter += (s, e) => UpdateHeaderChipHover(true);
+            lblHeaderUser.MouseEnter += (s, e) => UpdateHeaderChipHover(true);
+            pnlHeaderUserChip.MouseLeave += (s, e) =>
+            {
+                if (!pnlHeaderUserChip.ClientRectangle.Contains(pnlHeaderUserChip.PointToClient(Cursor.Position)))
+                    UpdateHeaderChipHover(false);
+            };
+            avtHeaderUser.MouseLeave += (s, e) =>
+            {
+                if (!pnlHeaderUserChip.ClientRectangle.Contains(pnlHeaderUserChip.PointToClient(Cursor.Position)))
+                    UpdateHeaderChipHover(false);
+            };
+            lblHeaderUser.MouseLeave += (s, e) =>
+            {
+                if (!pnlHeaderUserChip.ClientRectangle.Contains(pnlHeaderUserChip.PointToClient(Cursor.Position)))
+                    UpdateHeaderChipHover(false);
+            };
+            pnlHeaderUserChip.Click += (s, e) => ToggleUserProfileMenu();
+            avtHeaderUser.Click += (s, e) => ToggleUserProfileMenu();
+            lblHeaderUser.Click += (s, e) => ToggleUserProfileMenu();
+            uiToolTip.SetToolTip(pnlHeaderUserChip, "Bấm để đổi tên, đổi ID hoặc đổi avatar");
+            uiToolTip.SetToolTip(avtHeaderUser, "Bấm để đổi tên, đổi ID hoặc đổi avatar");
+            uiToolTip.SetToolTip(lblHeaderUser, "Bấm để đổi tên, đổi ID hoặc đổi avatar");
+
             pnlHeaderUserChip.Controls.Add(avtHeaderUser);
             pnlHeaderUserChip.Controls.Add(lblHeaderUser);
             pnlHeader.Controls.Add(pnlHeaderUserChip);
@@ -1614,12 +1771,12 @@ namespace PocketLog.Client
             int chipRightAnchor = (btnLogoutTop != null && btnLogoutTop.Visible) ? btnLogoutTop.Left : rightAnchorForAuth;
             int availForChip = chipRightAnchor - minLeft - 5;
 
-            if (hasUser && this.Width >= 510 && availForChip >= 68)
+            if (hasUser && this.Width >= 480 && availForChip >= 72)
             {
-                const int labelLeft = 32;
-                const int rightPad = 6;
+                const int labelLeft = 34;
+                const int rightPad = 20;
                 const int chipChrome = labelLeft + rightPad;
-                int maxChipW = Math.Min(230, availForChip);
+                int maxChipW = Math.Min(246, availForChip);
 
                 string shortDisplay = GetShortVietnameseName(fullDisplay);
                 int fullTextW = TextRenderer.MeasureText(fullDisplay, lblHeaderUser.Font).Width;
@@ -1639,13 +1796,13 @@ namespace PocketLog.Client
                     lblHeaderUser.Text = chosenText;
                 }
 
-                int chipW = Math.Clamp(chosenTextW + chipChrome + 2, 68, maxChipW);
+                int chipW = Math.Clamp(chosenTextW + chipChrome + 2, 72, maxChipW);
                 pnlHeaderUserChip.Location = new Point(chipRightAnchor - chipW - 5, 12);
                 pnlHeaderUserChip.Size = new Size(chipW, 34);
                 avtHeaderUser.Location = new Point(4, 4);
                 avtHeaderUser.Size = new Size(26, 26);
                 lblHeaderUser.Location = new Point(labelLeft, 4);
-                lblHeaderUser.Size = new Size(Math.Max(28, chipW - labelLeft - 4), 26);
+                lblHeaderUser.Size = new Size(Math.Max(28, chipW - labelLeft - rightPad), 26);
                 pnlHeaderUserChip.Visible = true;
             }
             else

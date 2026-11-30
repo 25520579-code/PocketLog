@@ -639,6 +639,11 @@ namespace PocketLog.Client
                     ? post.NoteTop.Trim()
                     : GetCategoryShortClean(post.Category);
             }
+            if (post != null && post.TaggedFriends != null && post.TaggedFriends.Count > 0)
+            {
+                string tagSummary = $"Cùng {string.Join(", ", post.TaggedFriends)}";
+                return isMyTopCard ? $"{tagSummary} • Chạm để mở Kho ảnh" : tagSummary;
+            }
             return isMyTopCard ? "Khoảnh khắc của bạn • Chạm để mở Kho ảnh" : "Ảnh khoảnh khắc Pocket";
         }
 
@@ -728,16 +733,11 @@ namespace PocketLog.Client
                 }
 
                 var innerRect = new RectangleF(6f, 6f, 33f, 33f);
-                using (var avatarBrush = new SolidBrush(innerFill))
-                {
-                    g.FillEllipse(avatarBrush, innerRect);
-                }
-
-                using (Font initFont = FontBold(10.5F))
-                using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                {
-                    g.DrawString(initial, initFont, Brushes.White, innerRect, fmt);
-                }
+                Image authorAvt = (isMyTopCard || (post != null && post.IsMine))
+                    ? (currentAvatarImage ?? post?.AuthorAvatarImage)
+                    : (matchedFriend?.AvatarImage ?? post?.AuthorAvatarImage);
+                Font initFont = GetCachedPaintFont(10.5F, FontStyle.Bold);
+                PaintCircularAvatar(g, innerRect, authorAvt, initial, innerFill, initFont);
 
                 if (isAuthorOnline)
                 {
@@ -1017,9 +1017,10 @@ namespace PocketLog.Client
                     string tagTxt = (item.TaggedFriends != null && item.TaggedFriends.Count > 0)
                         ? $"Tag: {string.Join(", ", item.TaggedFriends)}"
                         : "Cá nhân";
+                    string baseCaption = string.IsNullOrWhiteSpace(item.CaptionInside) ? "Khoảnh khắc Pocket" : item.CaptionInside.Trim();
                     string l2Text = item.HasTag
                         ? $"{item.NoteTop} ({tagTxt})"
-                        : (string.IsNullOrWhiteSpace(item.CaptionInside) ? "Khoảnh khắc Pocket" : item.CaptionInside.Trim());
+                        : (item.TaggedFriends != null && item.TaggedFriends.Count > 0 ? $"{baseCaption} ({tagTxt})" : baseCaption);
                     var l2 = MakeLabel(l2Text, 14, 0, 8.4F, FontStyle.Regular, clrTextMain, Math.Max(80, initTileW - 28), lines: 2);
 
                     void LayoutTile(int targetThumbSide)

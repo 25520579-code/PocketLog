@@ -12,6 +12,7 @@ namespace PocketLog.Client
         private readonly object imageKeySnapshotLock = new object();
         private readonly HashSet<string> knownPostImageKeys = new HashSet<string>();
         private readonly HashSet<string> knownProofImageKeys = new HashSet<string>();
+        private readonly HashSet<string> knownAvatarImageKeys = new HashSet<string>();
         private async Task SendPacketSafeAsync(TcpPacket packet)
         {
             if (!isConnected || netStream == null) return;
@@ -52,11 +53,29 @@ namespace PocketLog.Client
                                     currentUserId = res.UserId;
                                     currentUsername = res.Username;
                                     currentFullName = res.FullName;
+                                    currentAvatarBase64 = res.AvatarBase64 ?? "";
                                     totalBudgetLimit = res.MonthlyBudget;
                                     InitializeDefaultBudgets();
 
+                                    Bitmap loginAvt = !string.IsNullOrEmpty(currentAvatarBase64)
+                                        ? DecodeBase64Bitmap(currentAvatarBase64)
+                                        : null;
+
                                     BeginInvoke(new Action(() =>
                                     {
+                                        string key = ComputeImageCacheKey(currentUserId, currentAvatarBase64);
+                                        if (key != null && loginAvt != null)
+                                        {
+                                            avatarImageCache[key] = loginAvt;
+                                            currentAvatarImage = loginAvt;
+                                            lock (imageKeySnapshotLock) knownAvatarImageKeys.Add(key);
+                                        }
+                                        else
+                                        {
+                                            loginAvt?.Dispose();
+                                            currentAvatarImage = null;
+                                        }
+
                                         UpdateHeaderUserUI(currentFullName);
                                         pnlBottomNav.Visible = true;
                                         OpenInitialAuthenticatedTab("FEED");
@@ -97,15 +116,84 @@ namespace PocketLog.Client
                                 var syncData = packet.GetPayload<SyncDataResponseDto>();
                                 if (syncData != null)
                                 {
-                                    var (prePosts, preProofs) = await Task.Run(() => PreDecodeUncachedSyncImages(syncData));
+                                    var (prePosts, preProofs, preAvatars) = await Task.Run(() => PreDecodeUncachedSyncImages(syncData));
                                     if (!IsDisposed && IsHandleCreated)
                                     {
-                                        BeginInvoke(new Action(() => ApplySyncedDataInternal(syncData, prePosts, preProofs)));
+                                        BeginInvoke(new Action(() => ApplySyncedDataInternal(syncData, prePosts, preProofs, preAvatars)));
                                     }
                                     else
                                     {
                                         DisposeUnusedImageMap(prePosts);
                                         DisposeUnusedImageMap(preProofs);
+                                        DisposeUnusedImageMap(preAvatars);
+                                    }
+                                }
+                                break;
+                            }
+
+                        case PacketType.UPDATE_PROFILE_RES:
+                            {
+                                var res = packet.GetPayload<UpdateProfileResponseDto>();
+                                if (res != null)
+                                {
+                                    Bitmap preDecodedAvt = res.Success && !string.IsNullOrEmpty(res.AvatarBase64)
+                                        ? DecodeBase64Bitmap(res.AvatarBase64)
+                                        : null;
+
+                                    if (!IsDisposed && IsHandleCreated)
+                                    {
+                                        BeginInvoke(new Action(() =>
+                                        {
+                                            try
+                                            {
+                                                if (res.Success)
+                                                {
+                                                    currentUsername = res.Username ?? currentUsername;
+                                                    currentFullName = res.FullName ?? currentFullName;
+                                                    currentAvatarBase64 = res.AvatarBase64 ?? "";
+
+                                                    string avtKey = ComputeImageCacheKey(currentUserId, currentAvatarBase64);
+                                                    if (avtKey != null)
+                                                    {
+                                                        if (!avatarImageCache.TryGetValue(avtKey, out Image cached) && preDecodedAvt != null)
+                                                        {
+                                                            avatarImageCache[avtKey] = preDecodedAvt;
+                                                            cached = preDecodedAvt;
+                                                            preDecodedAvt = null;
+                                                        }
+                                                        else
+                                                        {
+                                                            preDecodedAvt?.Dispose();
+                                                            preDecodedAvt = null;
+                                                        }
+                                                        currentAvatarImage = cached;
+                                                        lock (imageKeySnapshotLock) knownAvatarImageKeys.Add(avtKey);
+                                                    }
+                                                    else
+                                                    {
+                                                        preDecodedAvt?.Dispose();
+                                                        preDecodedAvt = null;
+                                                        currentAvatarImage = null;
+                                                    }
+
+                                                    UpdateHeaderUserUI(currentFullName);
+                                                    RefreshDataDrivenPanesOnSync();
+                                                }
+                                                else
+                                                {
+                                                    preDecodedAvt?.Dispose();
+                                                }
+                                            }
+                                            finally
+                                            {
+                                                pendingProfileUpdateTcs?.TrySetResult(res);
+                                            }
+                                        }));
+                                    }
+                                    else
+                                    {
+                                        preDecodedAvt?.Dispose();
+                                        pendingProfileUpdateTcs?.TrySetResult(res);
                                     }
                                 }
                                 break;
@@ -143,7 +231,10 @@ namespace PocketLog.Client
                 {
                     DisposeCachedImages();
                     currentUserId = 0;
+                    currentUsername = "";
                     currentFullName = "";
+                    currentAvatarBase64 = "";
+                    currentAvatarImage = null;
                     ShowAuthScreen("Mất kết nối tới Server! Vui lòng kết nối lại.");
                 }));
             }
@@ -164,22 +255,45 @@ namespace PocketLog.Client
             return $"{itemId}:{len}:{head}:{tail}";
         }
 
-        private (Dictionary<string, Image> Posts, Dictionary<string, Image> Proofs) PreDecodeUncachedSyncImages(SyncDataResponseDto data)
+        private (Dictionary<string, Image> Posts, Dictionary<string, Image> Proofs, Dictionary<string, Image> Avatars) PreDecodeUncachedSyncImages(SyncDataResponseDto data)
         {
             var prePosts = new Dictionary<string, Image>();
             var preProofs = new Dictionary<string, Image>();
+            var preAvatars = new Dictionary<string, Image>();
             HashSet<string> postSnapshot;
             HashSet<string> proofSnapshot;
+            HashSet<string> avatarSnapshot;
             lock (imageKeySnapshotLock)
             {
                 postSnapshot = new HashSet<string>(knownPostImageKeys);
                 proofSnapshot = new HashSet<string>(knownProofImageKeys);
+                avatarSnapshot = new HashSet<string>(knownAvatarImageKeys);
             }
+
+            void PreDecodeAvatar(int uid, string b64)
+            {
+                if (uid <= 0 || string.IsNullOrEmpty(b64)) return;
+                string key = ComputeImageCacheKey(uid, b64);
+                if (key != null && !avatarSnapshot.Contains(key) && !preAvatars.ContainsKey(key))
+                {
+                    Bitmap bmp = DecodeBase64Bitmap(b64);
+                    if (bmp != null) preAvatars[key] = bmp;
+                }
+            }
+
+            PreDecodeAvatar(currentUserId, data.MyAvatarBase64);
+            if (data.MyFriends != null)
+                foreach (var f in data.MyFriends) PreDecodeAvatar(f.UserId, f.AvatarBase64);
+            if (data.SuggestedUsers != null)
+                foreach (var s in data.SuggestedUsers) PreDecodeAvatar(s.UserId, s.AvatarBase64);
+            if (data.IncomingFriendRequests != null)
+                foreach (var req in data.IncomingFriendRequests) PreDecodeAvatar(req.RequesterId, req.AvatarBase64);
 
             if (data.Posts != null)
             {
                 foreach (var p in data.Posts)
                 {
+                    PreDecodeAvatar(p.AuthorId, p.AuthorAvatarBase64);
                     string key = ComputeImageCacheKey(p.PostId, p.ImageBase64);
                     if (key != null && !postSnapshot.Contains(key) && !prePosts.ContainsKey(key))
                     {
@@ -202,7 +316,7 @@ namespace PocketLog.Client
                 }
             }
 
-            return (prePosts, preProofs);
+            return (prePosts, preProofs, preAvatars);
         }
 
         private static void DisposeUnusedImageMap(Dictionary<string, Image> map)
@@ -238,13 +352,62 @@ namespace PocketLog.Client
             }
         }
 
-        private void ApplySyncedDataToUI(SyncDataResponseDto data) => ApplySyncedDataInternal(data, null, null);
+        private void ApplySyncedDataToUI(SyncDataResponseDto data) => ApplySyncedDataInternal(data, null, null, null);
+
+        private Image ResolveCachedAvatar(
+            int uid,
+            string base64,
+            Dictionary<string, Image> preDecodedAvatars,
+            HashSet<string> activeAvatarKeys)
+        {
+            if (uid <= 0 || string.IsNullOrEmpty(base64)) return null;
+            string key = ComputeImageCacheKey(uid, base64);
+            if (key == null) return null;
+
+            activeAvatarKeys.Add(key);
+            if (!avatarImageCache.TryGetValue(key, out Image avtImg))
+            {
+                if (preDecodedAvatars != null && preDecodedAvatars.TryGetValue(key, out Image preImg))
+                {
+                    avtImg = preImg;
+                    preDecodedAvatars.Remove(key);
+                }
+                else
+                {
+                    avtImg = DecodeBase64Bitmap(base64);
+                }
+                if (avtImg != null) avatarImageCache[key] = avtImg;
+            }
+            return avtImg;
+        }
 
         private void ApplySyncedDataInternal(
             SyncDataResponseDto data,
             Dictionary<string, Image> preDecodedPosts,
-            Dictionary<string, Image> preDecodedProofs)
+            Dictionary<string, Image> preDecodedProofs,
+            Dictionary<string, Image> preDecodedAvatars)
         {
+            var activeAvatarKeys = new HashSet<string>();
+
+            if (!string.IsNullOrWhiteSpace(data.MyFullName) || !string.IsNullOrWhiteSpace(data.MyUsername))
+            {
+                string nextName = string.IsNullOrWhiteSpace(data.MyFullName) ? currentFullName : data.MyFullName.Trim();
+                string nextUsername = string.IsNullOrWhiteSpace(data.MyUsername) ? currentUsername : data.MyUsername.Trim();
+                string nextAvtB64 = data.MyAvatarBase64 ?? "";
+                Image nextAvtImg = ResolveCachedAvatar(currentUserId, nextAvtB64, preDecodedAvatars, activeAvatarKeys);
+
+                bool headerChanged = !string.Equals(currentFullName, nextName, StringComparison.Ordinal) ||
+                                     !string.Equals(currentUsername, nextUsername, StringComparison.Ordinal) ||
+                                     !ReferenceEquals(currentAvatarImage, nextAvtImg);
+                currentFullName = nextName;
+                currentUsername = nextUsername;
+                currentAvatarBase64 = nextAvtB64;
+                currentAvatarImage = nextAvtImg;
+
+                if (headerChanged && IsHandleCreated && !IsDisposed)
+                    UpdateHeaderUserUI(currentFullName);
+            }
+
             totalBudgetLimit = data.MonthlyBudget > 0 ? data.MonthlyBudget : totalBudgetLimit;
 
             if (data.CategoryBudgets != null)
@@ -265,7 +428,9 @@ namespace PocketLog.Client
                     Name = f.FullName,
                     Handle = f.Username,
                     IsOnline = f.IsOnline,
-                    FriendStatus = f.FriendStatus
+                    FriendStatus = f.FriendStatus,
+                    AvatarBase64 = f.AvatarBase64 ?? "",
+                    AvatarImage = ResolveCachedAvatar(f.UserId, f.AvatarBase64, preDecodedAvatars, activeAvatarKeys)
                 });
             }
 
@@ -278,14 +443,19 @@ namespace PocketLog.Client
                     Name = s.FullName,
                     Handle = s.Username,
                     IsOnline = s.IsOnline,
-                    FriendStatus = s.FriendStatus
+                    FriendStatus = s.FriendStatus,
+                    AvatarBase64 = s.AvatarBase64 ?? "",
+                    AvatarImage = ResolveCachedAvatar(s.UserId, s.AvatarBase64, preDecodedAvatars, activeAvatarKeys)
                 });
             }
 
             // Lời mời kết bạn đến
             incomingFriendRequests.Clear();
             foreach (var req in data.IncomingFriendRequests)
+            {
+                ResolveCachedAvatar(req.RequesterId, req.AvatarBase64, preDecodedAvatars, activeAvatarKeys);
                 incomingFriendRequests.Add(req);
+            }
 
             // Tin nhắn từ server
             chatMessages.Clear();
@@ -319,6 +489,9 @@ namespace PocketLog.Client
                 }
 
                 bool mine = (p.AuthorId == currentUserId);
+                Image authorAvt = mine
+                    ? (currentAvatarImage ?? ResolveCachedAvatar(p.AuthorId, p.AuthorAvatarBase64, preDecodedAvatars, activeAvatarKeys))
+                    : ResolveCachedAvatar(p.AuthorId, p.AuthorAvatarBase64, preDecodedAvatars, activeAvatarKeys);
                 posts.Add(new LocketPost
                 {
                     PostId = p.PostId,
@@ -333,7 +506,8 @@ namespace PocketLog.Client
                     Time = p.Time,
                     Emoji = GetCategoryEmoji(p.Category),
                     PhotoBg = GetHarmonizedPostPhotoBg(p, mine),
-                    CustomImage = postImg
+                    CustomImage = postImg,
+                    AuthorAvatarImage = authorAvt
                 });
             }
             PruneImageCache(postImageCache, activePostKeys);
@@ -384,6 +558,8 @@ namespace PocketLog.Client
             }
             PruneImageCache(proofImageCache, activeProofKeys);
             DisposeUnusedImageMap(preDecodedProofs);
+            PruneImageCache(avatarImageCache, activeAvatarKeys);
+            DisposeUnusedImageMap(preDecodedAvatars);
 
             lock (imageKeySnapshotLock)
             {
@@ -391,6 +567,8 @@ namespace PocketLog.Client
                 foreach (string k in activePostKeys) knownPostImageKeys.Add(k);
                 knownProofImageKeys.Clear();
                 foreach (string k in activeProofKeys) knownProofImageKeys.Add(k);
+                knownAvatarImageKeys.Clear();
+                foreach (string k in activeAvatarKeys) knownAvatarImageKeys.Add(k);
             }
 
             RecalcUnreadCount(refreshUiOnChange: false);
@@ -443,6 +621,11 @@ namespace PocketLog.Client
         private void CloseCurrentSocket()
         {
             isConnected = false;
+            pendingProfileUpdateTcs?.TrySetResult(new UpdateProfileResponseDto
+            {
+                Success = false,
+                Message = "Mất kết nối tới Server!"
+            });
             try { netStream?.Close(); } catch { }
             try { tcpClient?.Close(); } catch { }
             netStream = null;

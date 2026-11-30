@@ -1821,14 +1821,9 @@ namespace PocketLog.Client
                 uint tintIdx = unchecked((uint)friend.UserId) % (uint)AvatarTints.Length;
                 Color tint = AvatarTints[tintIdx];
                 Color avatarFill = friend.IsOnline ? tint : BlendControlColor(tint, p.TextMuted, 0.65f);
-                using (var avatarBrush = new SolidBrush(avatarFill))
-                {
-                    g.FillEllipse(avatarBrush, avatarRect);
-                }
-
                 string cleanName = (friend.Name ?? "").Trim();
                 string initial = GetAvatarInitial(cleanName);
-                g.DrawString(initial, initialFont, Brushes.White, avatarRect, centerFmt);
+                PaintCircularAvatar(g, avatarRect, friend.AvatarImage, initial, avatarFill, initialFont);
 
                 if (friend.IsOnline)
                 {
