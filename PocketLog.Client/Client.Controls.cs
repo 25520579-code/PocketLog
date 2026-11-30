@@ -1472,7 +1472,7 @@ namespace PocketLog.Client
                     int twoLineCapH = (int)Math.Ceiling(lineStep * 2f) + 2;
                     SizeF wrapSz = g.MeasureString(cap, capFont, new SizeF(maxTextW, twoLineCapH), wrapFmt);
                     textBoxH = Math.Min((int)Math.Ceiling(wrapSz.Height) + 2, twoLineCapH);
-                    pillW = Math.Clamp((int)Math.Ceiling(wrapSz.Width) + horizPad, 128, maxPillW);
+                    pillW = Math.Clamp((int)Math.Ceiling(wrapSz.Width) + horizPad, Math.Min(128, maxPillW), maxPillW);
                     pillH = Math.Max(50, textBoxH + 16);
                     pillRadius = 18f;
                 }

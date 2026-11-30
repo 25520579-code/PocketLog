@@ -1007,7 +1007,7 @@ namespace PocketLog.Client
                     if (myFriends.Count == 0)
                     {
                         string hintTxt = "+ Chưa có bạn bè • Bấm để kết bạn";
-                        int hintW = Math.Clamp(MeasurePillBtnWidth(hintTxt, 8.2F, 14), 200, maxChipW);
+                        int hintW = Math.Clamp(MeasurePillBtnWidth(hintTxt, 8.2F, 14), Math.Min(200, maxChipW), maxChipW);
                         var btnHintAddFriend = MakeBtn(hintTxt, 4, 3, hintW, 28, 14, clrCardBg, accentInk, clrSoftGreenBorder, 1, 8.2F);
                         btnHintAddFriend.Margin = new Padding(3, 2, 3, 2);
                         btnHintAddFriend.Click += (s, e) => OpenFriendsDrawer();
@@ -1018,7 +1018,7 @@ namespace PocketLog.Client
                         foreach (var f in myFriends)
                         {
                             bool alreadyTagged = taggedFriendNames.Contains(f.Name);
-                            int chipW = Math.Clamp(MeasurePillBtnWidth($"✓ {f.Name}", 8.2F, 14), 94, maxChipW);
+                            int chipW = Math.Clamp(MeasurePillBtnWidth($"✓ {f.Name}", 8.2F, 14), Math.Min(94, maxChipW), maxChipW);
                             var fBtn = MakeBtn(
                                 alreadyTagged ? $"✓ {f.Name}" : $"+ {f.Name}",
                                 0, 0, chipW, 28, 14,
@@ -1060,7 +1060,6 @@ namespace PocketLog.Client
                 if (refreshCameraFriendsAction == populateFriendChips)
                     refreshCameraFriendsAction = null;
             };
-            populateFriendChips();
 
             for (int i = 0; i < standardCategories.Length; i++)
             {
@@ -1102,6 +1101,7 @@ namespace PocketLog.Client
             });
             pnlNoteCard.Resize += (s, e) => LayoutNoteCard();
             LayoutNoteCard();
+            populateFriendChips();
 
             col.Controls.Add(catGrid);
             col.Controls.Add(pnlNoteCard);
