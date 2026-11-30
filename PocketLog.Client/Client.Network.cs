@@ -15,11 +15,16 @@ namespace PocketLog.Client
         private readonly HashSet<string> knownAvatarImageKeys = new HashSet<string>();
         private async Task SendPacketSafeAsync(TcpPacket packet)
         {
-            if (!isConnected || netStream == null) return;
+            Stream activeStream = netStream;
+            if (!isConnected || activeStream == null) return;
             await sendLock.WaitAsync();
             try
             {
-                await TcpPacketHelper.SendPacketAsync(netStream, packet);
+                activeStream = netStream;
+                if (isConnected && activeStream != null)
+                {
+                    await TcpPacketHelper.SendPacketAsync(activeStream, packet);
+                }
             }
             catch { }
             finally
@@ -35,7 +40,9 @@ namespace PocketLog.Client
             {
                 while (isConnected && netStream != null && tcpClient != null && tcpClient.Connected)
                 {
-                    TcpPacket? packet = await TcpPacketHelper.ReadPacketAsync(netStream);
+                    Stream activeStream = netStream;
+                    if (activeStream == null) break;
+                    TcpPacket? packet = await TcpPacketHelper.ReadPacketAsync(activeStream);
                     if (packet == null)
                     {
                         unexpectedDisconnect = isConnected && currentUserId > 0;

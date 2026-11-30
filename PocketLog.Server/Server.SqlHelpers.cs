@@ -11,26 +11,10 @@ namespace PocketLog.Server
 {
     public partial class Server
     {
-        private static string HashPassword(string password)
-        {
-            byte[] bytes = Encoding.UTF8.GetBytes(password ?? "");
-            byte[] hash = SHA256.HashData(bytes);
-            return Convert.ToHexString(hash);
-        }
+        private static string HashPassword(string password) => PasswordSecurity.HashPassword(password);
 
-        private static bool VerifyPassword(string inputPassword, string storedHash)
-        {
-            if (string.IsNullOrEmpty(inputPassword)) return false;
-            string hashedInput = HashPassword(inputPassword);
-            if (string.Equals(storedHash, hashedInput, StringComparison.OrdinalIgnoreCase))
-                return true;
-
-            // Tương thích ngược với các tài khoản mẫu cũ lưu mật khẩu thường hoặc 'hash123'
-            if (storedHash == inputPassword) return true;
-            if (storedHash == "hash123" && inputPassword == "123") return true;
-
-            return false;
-        }
+        private static bool VerifyPassword(string inputPassword, string storedHash, out bool needsRehash) =>
+            PasswordSecurity.VerifyPassword(inputPassword, storedHash, out needsRehash);
 
         private LoginResponseDto HandleLoginSql(LoginRequestDto req)
         {
@@ -105,6 +89,12 @@ namespace PocketLog.Server
                     {
                         cmd.Parameters.AddWithValue("@u", cleanUsername);
                         cmd.Parameters.AddWithValue("@raw", rawInput.ToLower());
+                        int uid;
+                        string uname;
+                        string fname;
+                        int budget;
+                        string storedHash;
+                        string avatarPath;
                         using (SqlDataReader r = cmd.ExecuteReader())
                         {
                             if (!r.Read())
@@ -116,33 +106,45 @@ namespace PocketLog.Server
                                 };
                             }
 
-                            int uid = r.GetInt32(0);
-                            string uname = r.GetString(1);
-                            string fname = r.GetString(2).Replace(" (Bạn)", "").Trim();
-                            int budget = r.GetInt32(3);
-                            string storedHash = r.GetString(4);
-                            string avatarPath = r.IsDBNull(5) ? "" : r.GetString(5);
+                            uid = r.GetInt32(0);
+                            uname = r.GetString(1);
+                            fname = r.GetString(2).Replace(" (Bạn)", "").Trim();
+                            budget = r.GetInt32(3);
+                            storedHash = r.GetString(4);
+                            avatarPath = r.IsDBNull(5) ? "" : r.GetString(5);
+                        }
 
-                            if (!VerifyPassword(passInput, storedHash))
-                            {
-                                return new LoginResponseDto
-                                {
-                                    Success = false,
-                                    Message = "Mật khẩu không chính xác! Vui lòng kiểm tra lại."
-                                };
-                            }
-
+                        if (!VerifyPassword(passInput, storedHash, out bool needsRehash))
+                        {
                             return new LoginResponseDto
                             {
-                                Success = true,
-                                UserId = uid,
-                                Username = uname,
-                                FullName = fname,
-                                MonthlyBudget = budget,
-                                AvatarBase64 = ReadImageFileAsBase64(avatarPath),
-                                Message = "OK"
+                                Success = false,
+                                Message = "Mật khẩu không chính xác! Vui lòng kiểm tra lại."
                             };
                         }
+
+                        if (needsRehash)
+                        {
+                            try
+                            {
+                                using var rehashCmd = new SqlCommand("UPDATE Users SET PasswordHash = @ph WHERE UserID = @uid", conn);
+                                rehashCmd.Parameters.AddWithValue("@ph", HashPassword(passInput));
+                                rehashCmd.Parameters.AddWithValue("@uid", uid);
+                                rehashCmd.ExecuteNonQuery();
+                            }
+                            catch { }
+                        }
+
+                        return new LoginResponseDto
+                        {
+                            Success = true,
+                            UserId = uid,
+                            Username = uname,
+                            FullName = fname,
+                            MonthlyBudget = budget,
+                            AvatarBase64 = ReadImageFileAsBase64(avatarPath),
+                            Message = "OK"
+                        };
                     }
                 }
             }

@@ -1,4 +1,4 @@
-using System.Net.Sockets;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 
@@ -7,7 +7,7 @@ namespace PocketLog.Shared
     // Bộ truyền/nhận gói tin TCP chống phân mảnh (Length-Prefixed Framing)
     public static class TcpPacketHelper
     {
-        public static async Task SendPacketAsync(NetworkStream stream, TcpPacket packet)
+        public static async Task SendPacketAsync(Stream stream, TcpPacket packet)
         {
             string json = JsonSerializer.Serialize(packet);
             byte[] payloadBytes = Encoding.UTF8.GetBytes(json);
@@ -18,14 +18,14 @@ namespace PocketLog.Shared
             await stream.FlushAsync();
         }
 
-        public static async Task<TcpPacket?> ReadPacketAsync(NetworkStream stream)
+        public static async Task<TcpPacket?> ReadPacketAsync(Stream stream, int maxPayloadBytes = 12 * 1024 * 1024)
         {
             byte[] lengthBuffer = new byte[4];
             int readLen = await ReadExactAsync(stream, lengthBuffer, 4);
             if (readLen < 4) return null;
 
             int payloadLength = BitConverter.ToInt32(lengthBuffer, 0);
-            if (payloadLength <= 0 || payloadLength > 50 * 1024 * 1024) return null;
+            if (payloadLength <= 0 || payloadLength > maxPayloadBytes) return null;
 
             byte[] payloadBuffer = new byte[payloadLength];
             int totalRead = await ReadExactAsync(stream, payloadBuffer, payloadLength);
@@ -35,7 +35,7 @@ namespace PocketLog.Shared
             return JsonSerializer.Deserialize<TcpPacket>(json);
         }
 
-        private static async Task<int> ReadExactAsync(NetworkStream stream, byte[] buffer, int count)
+        private static async Task<int> ReadExactAsync(Stream stream, byte[] buffer, int count)
         {
             int offset = 0;
             while (offset < count)

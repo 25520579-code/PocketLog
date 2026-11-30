@@ -38,7 +38,7 @@ namespace PocketLog.Server.Linux
             // Hỗ trợ so sánh chữ thường đầy đủ dấu tiếng Việt (Đ/đ, Ă/ă, Ê/ê...) giống SQL Server NVARCHAR
             conn.CreateFunction("VN_LOWER", (string? s) => (s ?? "").ToLowerInvariant());
             using var pragma = conn.CreateCommand();
-            pragma.CommandText = "PRAGMA foreign_keys = ON;";
+            pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY;";
             pragma.ExecuteNonQuery();
             return conn;
         }
@@ -49,7 +49,7 @@ namespace PocketLog.Server.Linux
             {
                 using var conn = OpenConnection();
                 using var walCmd = conn.CreateCommand();
-                walCmd.CommandText = "PRAGMA journal_mode = WAL;";
+                walCmd.CommandText = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -8000;";
                 walCmd.ExecuteNonQuery();
 
                 string schemaSql = @"
@@ -167,6 +167,21 @@ CREATE TABLE IF NOT EXISTS PostTags (
                     alterCmd.CommandText = "ALTER TABLE Users ADD COLUMN ExpenseResetAt TEXT NULL;";
                     alterCmd.ExecuteNonQuery();
                 }
+
+                string indexSql = @"
+CREATE INDEX IF NOT EXISTS idx_friendships_req ON Friendships(RequesterID);
+CREATE INDEX IF NOT EXISTS idx_friendships_add ON Friendships(AddresseeID);
+CREATE INDEX IF NOT EXISTS idx_posts_user_post ON ExpensePosts(UserID, PostID DESC);
+CREATE INDEX IF NOT EXISTS idx_items_post ON ExpenseItems(PostID);
+CREATE INDEX IF NOT EXISTS idx_splits_post ON SplitBills(PostID);
+CREATE INDEX IF NOT EXISTS idx_splits_debtor ON SplitBills(DebtorID);
+CREATE INDEX IF NOT EXISTS idx_likes_post ON PostLikes(PostID);
+CREATE INDEX IF NOT EXISTS idx_dm_sender_msg ON DirectMessages(SenderID, MessageID DESC);
+CREATE INDEX IF NOT EXISTS idx_dm_recv_msg ON DirectMessages(ReceiverID, MessageID DESC);
+CREATE INDEX IF NOT EXISTS idx_dm_unread ON DirectMessages(ReceiverID, IsRead);";
+                using var idxCmd = conn.CreateCommand();
+                idxCmd.CommandText = indexSql;
+                idxCmd.ExecuteNonQuery();
             }
         }
 
@@ -235,30 +250,51 @@ CREATE TABLE IF NOT EXISTS PostTags (
                                         LIMIT 1";
                     cmd.Parameters.AddWithValue("@u", cleanUsername);
                     cmd.Parameters.AddWithValue("@raw", rawLower);
-                    using var r = cmd.ExecuteReader();
-                    if (!r.Read())
+                    int uid;
+                    string uname;
+                    string fname;
+                    int budget;
+                    string storedHash;
+                    string avatarPath;
+                    using (var r = cmd.ExecuteReader())
                     {
-                        return new LoginResponseDto
+                        if (!r.Read())
                         {
-                            Success = false,
-                            Message = "Tài khoản chưa tồn tại! Hãy chuyển sang tab Tạo tài khoản mới."
-                        };
+                            return new LoginResponseDto
+                            {
+                                Success = false,
+                                Message = "Tài khoản chưa tồn tại! Hãy chuyển sang tab Tạo tài khoản mới."
+                            };
+                        }
+
+                        uid = r.GetInt32(0);
+                        uname = r.GetString(1);
+                        fname = r.GetString(2).Replace(" (Bạn)", "").Trim();
+                        budget = r.GetInt32(3);
+                        storedHash = r.GetString(4);
+                        avatarPath = r.IsDBNull(5) ? "" : r.GetString(5);
                     }
 
-                    int uid = r.GetInt32(0);
-                    string uname = r.GetString(1);
-                    string fname = r.GetString(2).Replace(" (Bạn)", "").Trim();
-                    int budget = r.GetInt32(3);
-                    string storedHash = r.GetString(4);
-                    string avatarPath = r.IsDBNull(5) ? "" : r.GetString(5);
-
-                    if (!ServerCommon.VerifyPassword(passInput, storedHash))
+                    if (!ServerCommon.VerifyPassword(passInput, storedHash, out bool needsRehash))
                     {
                         return new LoginResponseDto
                         {
                             Success = false,
                             Message = "Mật khẩu không chính xác! Vui lòng kiểm tra lại."
                         };
+                    }
+
+                    if (needsRehash)
+                    {
+                        try
+                        {
+                            using var rehashCmd = conn.CreateCommand();
+                            rehashCmd.CommandText = "UPDATE Users SET PasswordHash = @ph WHERE UserID = @uid";
+                            rehashCmd.Parameters.AddWithValue("@ph", ServerCommon.HashPassword(passInput));
+                            rehashCmd.Parameters.AddWithValue("@uid", uid);
+                            rehashCmd.ExecuteNonQuery();
+                        }
+                        catch { }
                     }
 
                     return new LoginResponseDto
@@ -405,21 +441,25 @@ CREATE TABLE IF NOT EXISTS PostTags (
                 }
             }
 
+            var visibleAuthorIds = new HashSet<int>(friendIds) { userId };
+            string visibleAuthorCsv = string.Join(",", visibleAuthorIds);
+
+            var postMap = new Dictionary<int, PostDto>();
             using (var cmdP = conn.CreateCommand())
             {
-                cmdP.CommandText = @"SELECT p.PostID, p.UserID, u.FullName, p.ImagePath, p.Caption, p.IsExpenseTracked, p.TotalAmount, p.CreatedAt,
-                                            i.ItemName, i.Category, IFNULL(u.AvatarPath, '')
-                                     FROM ExpensePosts p
-                                     INNER JOIN Users u ON p.UserID = u.UserID
-                                     LEFT JOIN ExpenseItems i ON p.PostID = i.PostID
-                                     ORDER BY p.PostID DESC";
+                cmdP.CommandText = $@"SELECT p.PostID, p.UserID, u.FullName, p.ImagePath, p.Caption, p.IsExpenseTracked, p.TotalAmount, p.CreatedAt,
+                                             i.ItemName, i.Category, IFNULL(u.AvatarPath, '')
+                                      FROM ExpensePosts p
+                                      INNER JOIN Users u ON p.UserID = u.UserID
+                                      LEFT JOIN ExpenseItems i ON p.PostID = i.PostID
+                                      WHERE p.UserID IN ({visibleAuthorCsv})
+                                      ORDER BY p.PostID DESC
+                                      LIMIT 200";
                 using var r = cmdP.ExecuteReader();
                 while (r.Read())
                 {
-                    int authorId = r.GetInt32(1);
-                    if (authorId != userId && !friendIds.Contains(authorId)) continue;
-
                     int postId = r.GetInt32(0);
+                    int authorId = r.GetInt32(1);
                     string imgPath = r.IsDBNull(3) ? "" : r.GetString(3);
                     DateTime createdAt = ParseStoredDate(r.IsDBNull(7) ? null : r.GetString(7));
                     string authorName = r.GetString(2).Replace(" (Bạn)", "").Trim();
@@ -428,7 +468,7 @@ CREATE TABLE IF NOT EXISTS PostTags (
                     bool inCycle = createdAt.Year == nowVn.Year && createdAt.Month == nowVn.Month &&
                                    (!expenseResetDt.HasValue || createdAt > expenseResetDt.Value);
 
-                    res.Posts.Add(new PostDto
+                    var postDto = new PostDto
                     {
                         PostId = postId,
                         AuthorId = authorId,
@@ -443,44 +483,57 @@ CREATE TABLE IF NOT EXISTS PostTags (
                         NoteTop = r.IsDBNull(8) ? "" : r.GetString(8),
                         Category = r.IsDBNull(9) ? "🍜 Đồ ăn/Thức uống" : r.GetString(9),
                         CountsInCurrentCycle = inCycle
-                    });
+                    };
+                    res.Posts.Add(postDto);
+                    postMap[postId] = postDto;
                 }
             }
 
-            foreach (var post in res.Posts)
+            if (res.Posts.Count > 0)
             {
+                string postIdCsv = string.Join(",", postMap.Keys);
+
                 using (var cmdT = conn.CreateCommand())
                 {
-                    cmdT.CommandText = @"SELECT DISTINCT u.UserID, u.FullName
-                                         FROM (
-                                             SELECT UserID FROM PostTags WHERE PostID = @pid
-                                             UNION
-                                             SELECT DebtorID AS UserID FROM SplitBills WHERE PostID = @pid
-                                         ) t
-                                         INNER JOIN Users u ON t.UserID = u.UserID";
-                    cmdT.Parameters.AddWithValue("@pid", post.PostId);
+                    cmdT.CommandText = $@"SELECT DISTINCT t.PostID, u.FullName
+                                          FROM (
+                                              SELECT PostID, UserID FROM PostTags WHERE PostID IN ({postIdCsv})
+                                              UNION
+                                              SELECT PostID, DebtorID AS UserID FROM SplitBills WHERE PostID IN ({postIdCsv})
+                                          ) t
+                                          INNER JOIN Users u ON t.UserID = u.UserID";
                     using var r = cmdT.ExecuteReader();
                     while (r.Read())
                     {
-                        post.TaggedFriends.Add(r.GetString(1).Replace(" (Bạn)", "").Trim());
+                        if (postMap.TryGetValue(r.GetInt32(0), out var pDto))
+                        {
+                            pDto.TaggedFriends.Add(r.GetString(1).Replace(" (Bạn)", "").Trim());
+                        }
                     }
                 }
 
                 using (var cmdL = conn.CreateCommand())
                 {
-                    cmdL.CommandText = @"SELECT l.UserID, u.FullName FROM PostLikes l
-                                         INNER JOIN Users u ON l.UserID = u.UserID
-                                         WHERE l.PostID = @pid
-                                         ORDER BY l.CreatedAt ASC";
-                    cmdL.Parameters.AddWithValue("@pid", post.PostId);
+                    cmdL.CommandText = $@"SELECT l.PostID, l.UserID, u.FullName
+                                          FROM PostLikes l
+                                          INNER JOIN Users u ON l.UserID = u.UserID
+                                          WHERE l.PostID IN ({postIdCsv})
+                                          ORDER BY l.PostID DESC, l.CreatedAt ASC";
                     using var r = cmdL.ExecuteReader();
                     while (r.Read())
                     {
-                        int likerId = r.GetInt32(0);
-                        string likerName = r.GetString(1).Replace(" (Bạn)", "").Trim();
-                        post.LikedByNames.Add(likerName);
-                        if (likerId == userId) post.IsLikedByMe = true;
+                        if (postMap.TryGetValue(r.GetInt32(0), out var pDto))
+                        {
+                            int likerId = r.GetInt32(1);
+                            string likerName = r.GetString(2).Replace(" (Bạn)", "").Trim();
+                            pDto.LikedByNames.Add(likerName);
+                            if (likerId == userId) pDto.IsLikedByMe = true;
+                        }
                     }
+                }
+
+                foreach (var post in res.Posts)
+                {
                     post.LikeCount = post.LikedByNames.Count;
                 }
             }
@@ -568,7 +621,11 @@ CREATE TABLE IF NOT EXISTS PostTags (
         {
             string savedFileName = ServerCommon.SaveBase64ToImageFile(storageFolder, dto.ImageBase64, "post");
             string nowIso = ServerCommon.NowVn().ToString("yyyy-MM-dd HH:mm:ss.fff");
-            int safeAmount = dto.HasTag ? Math.Max(0, dto.Amount) : 0;
+            int safeAmount = dto.HasTag ? Math.Clamp(dto.Amount, 0, 1_000_000_000) : 0;
+            string safeCaption = (dto.CaptionInside ?? "").Trim();
+            if (safeCaption.Length > 500) safeCaption = safeCaption[..500];
+            string safeNoteTop = (dto.NoteTop ?? "").Trim();
+            if (safeNoteTop.Length > 120) safeNoteTop = safeNoteTop[..120];
 
             lock (writeLock)
             {
@@ -581,7 +638,7 @@ CREATE TABLE IF NOT EXISTS PostTags (
                                         SELECT last_insert_rowid();";
                     cmd.Parameters.AddWithValue("@uid", dto.AuthorId);
                     cmd.Parameters.AddWithValue("@img", savedFileName);
-                    cmd.Parameters.AddWithValue("@cap", dto.CaptionInside ?? "");
+                    cmd.Parameters.AddWithValue("@cap", safeCaption);
                     cmd.Parameters.AddWithValue("@tracked", dto.HasTag ? 1 : 0);
                     cmd.Parameters.AddWithValue("@amt", safeAmount);
                     cmd.Parameters.AddWithValue("@now", nowIso);
@@ -631,7 +688,7 @@ CREATE TABLE IF NOT EXISTS PostTags (
                         cmdI.CommandText = @"INSERT INTO ExpenseItems (PostID, ItemName, Amount, Category, PosX, PosY)
                                              VALUES (@pid, @name, @amt, @cat, 0.5, 0.5)";
                         cmdI.Parameters.AddWithValue("@pid", newPostId);
-                        cmdI.Parameters.AddWithValue("@name", dto.NoteTop ?? "");
+                        cmdI.Parameters.AddWithValue("@name", safeNoteTop);
                         cmdI.Parameters.AddWithValue("@amt", safeAmount);
                         cmdI.Parameters.AddWithValue("@cat", dto.Category ?? "🍜 Đồ ăn/Thức uống");
                         cmdI.ExecuteNonQuery();
@@ -849,15 +906,30 @@ CREATE TABLE IF NOT EXISTS PostTags (
         public void SaveProofImage(UploadProofRequestDto req)
         {
             string fileName = ServerCommon.SaveBase64ToImageFile(storageFolder, req.ProofImageBase64, $"proof_{req.SplitId}");
+            if (string.IsNullOrEmpty(fileName)) return;
+
+            string oldProofPath = "";
             lock (writeLock)
             {
                 using var conn = OpenConnection();
+                using (var oldCmd = conn.CreateCommand())
+                {
+                    oldCmd.CommandText = "SELECT IFNULL(ProofImagePath, '') FROM SplitBills WHERE SplitID = @sid";
+                    oldCmd.Parameters.AddWithValue("@sid", req.SplitId);
+                    oldProofPath = oldCmd.ExecuteScalar()?.ToString() ?? "";
+                }
+
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = "UPDATE SplitBills SET ProofImagePath = @path, StatusNote = @note WHERE SplitID = @sid";
                 cmd.Parameters.AddWithValue("@path", fileName);
                 cmd.Parameters.AddWithValue("@note", $"Đã gửi ảnh bill lúc {ServerCommon.NowVn():HH:mm}");
                 cmd.Parameters.AddWithValue("@sid", req.SplitId);
                 cmd.ExecuteNonQuery();
+            }
+
+            if (!string.IsNullOrEmpty(oldProofPath) && !string.Equals(oldProofPath, fileName, StringComparison.OrdinalIgnoreCase))
+            {
+                ServerCommon.DeleteImageFileIfExists(storageFolder, oldProofPath);
             }
         }
 

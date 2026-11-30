@@ -36,7 +36,9 @@ namespace PocketLog.Server.Linux
             };
             AssemblyLoadContext.Default.Unloading += _ => cts.Cancel();
 
-            var host = new LinuxServerHost(store, tcpPort, udpPort);
+            string tlsCertPath = Environment.GetEnvironmentVariable("POCKETLOG_TLS_CERT")
+                ?? Path.Combine(dataDir, "pocketlog_tls.pfx");
+            var host = new LinuxServerHost(store, tcpPort, udpPort, tlsCertPath);
             await host.RunAsync(cts.Token);
         }
     }

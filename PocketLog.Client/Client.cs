@@ -72,7 +72,7 @@ namespace PocketLog.Client
 
         // Quản lý Socket TCP & Callback phản hồi UI
         private TcpClient tcpClient;
-        private NetworkStream netStream;
+        private Stream netStream;
         private readonly SemaphoreSlim sendLock = new SemaphoreSlim(1, 1);
         private bool isConnected = false;
         private Action<string> onAuthFailedUI;

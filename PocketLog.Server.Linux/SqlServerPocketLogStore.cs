@@ -209,19 +209,39 @@ END";
                 using var cmd = new SqlCommand(sql, conn);
                 cmd.Parameters.AddWithValue("@u", cleanUsername);
                 cmd.Parameters.AddWithValue("@raw", rawInput.ToLower());
-                using var r = cmd.ExecuteReader();
-                if (!r.Read())
-                    return new LoginResponseDto { Success = false, Message = "Tài khoản chưa tồn tại! Hãy chuyển sang tab Tạo tài khoản mới." };
+                int uid;
+                string uname;
+                string fname;
+                int budget;
+                string storedHash;
+                string avatarPath;
+                using (var r = cmd.ExecuteReader())
+                {
+                    if (!r.Read())
+                        return new LoginResponseDto { Success = false, Message = "Tài khoản chưa tồn tại! Hãy chuyển sang tab Tạo tài khoản mới." };
 
-                int uid = r.GetInt32(0);
-                string uname = r.GetString(1);
-                string fname = r.GetString(2).Replace(" (Bạn)", "").Trim();
-                int budget = r.GetInt32(3);
-                string storedHash = r.GetString(4);
-                string avatarPath = r.IsDBNull(5) ? "" : r.GetString(5);
+                    uid = r.GetInt32(0);
+                    uname = r.GetString(1);
+                    fname = r.GetString(2).Replace(" (Bạn)", "").Trim();
+                    budget = r.GetInt32(3);
+                    storedHash = r.GetString(4);
+                    avatarPath = r.IsDBNull(5) ? "" : r.GetString(5);
+                }
 
-                if (!ServerCommon.VerifyPassword(passInput, storedHash))
+                if (!ServerCommon.VerifyPassword(passInput, storedHash, out bool needsRehash))
                     return new LoginResponseDto { Success = false, Message = "Mật khẩu không chính xác! Vui lòng kiểm tra lại." };
+
+                if (needsRehash)
+                {
+                    try
+                    {
+                        using var rehashCmd = new SqlCommand("UPDATE Users SET PasswordHash = @ph WHERE UserID = @uid", conn);
+                        rehashCmd.Parameters.AddWithValue("@ph", ServerCommon.HashPassword(passInput));
+                        rehashCmd.Parameters.AddWithValue("@uid", uid);
+                        rehashCmd.ExecuteNonQuery();
+                    }
+                    catch { }
+                }
 
                 return new LoginResponseDto
                 {

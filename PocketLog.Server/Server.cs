@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -14,6 +15,7 @@ namespace PocketLog.Server
     public partial class Server : Form
     {
         private TcpListener? tcpListener;
+        private X509Certificate2? serverCertificate;
         private bool isRunning = false;
 
         private readonly string masterConnStr = @"Data Source=(localdb)\MSSQLLocalDB;Initial Catalog=master;Integrated Security=True";
@@ -21,6 +23,7 @@ namespace PocketLog.Server
         private readonly string storageFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ServerStorage");
 
         private readonly ConcurrentDictionary<TcpClient, int> connectedClients = new ConcurrentDictionary<TcpClient, int>();
+        private readonly ConcurrentDictionary<TcpClient, Stream> clientStreams = new ConcurrentDictionary<TcpClient, Stream>();
         private readonly ConcurrentDictionary<TcpClient, SemaphoreSlim> clientSendLocks = new ConcurrentDictionary<TcpClient, SemaphoreSlim>();
 
         private Label lblStatus = null!;

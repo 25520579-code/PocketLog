@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 using PocketLog.Shared;
@@ -6,7 +7,7 @@ namespace PocketLog.Server
 {
     public partial class Server
     {
-        private async Task ProcessPacketAsync(TcpClient client, NetworkStream stream, TcpPacket packet)
+        private async Task ProcessPacketAsync(TcpClient client, Stream stream, TcpPacket packet)
         {
             // Bắt lỗi từng gói tin: lỗi SQL/dữ liệu sai không được làm rớt kết nối của client
             try
@@ -27,7 +28,7 @@ namespace PocketLog.Server
             }
         }
 
-        private async Task DispatchPacketAsync(TcpClient client, NetworkStream stream, TcpPacket packet)
+        private async Task DispatchPacketAsync(TcpClient client, Stream stream, TcpPacket packet)
         {
             switch (packet.Type)
             {

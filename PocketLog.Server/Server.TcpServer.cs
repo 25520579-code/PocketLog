@@ -1,8 +1,12 @@
 using System;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,16 +24,21 @@ namespace PocketLog.Server
             if (isRunning) return;
             try
             {
+                string certPath = Path.Combine(storageFolder, "pocketlog_tls.pfx");
+                serverCertificate = TlsHelper.GetOrCreateServerCertificate(certPath);
+                string certThumb = serverCertificate.GetCertHashString(HashAlgorithmName.SHA256);
+
                 tcpListener = new TcpListener(IPAddress.Any, 8888);
                 tcpListener.Start();
                 isRunning = true;
 
-                lblStatus.Text = "● SERVER ĐANG HOẠT ĐỘNG (PORT 8888)";
+                lblStatus.Text = "● SERVER ĐANG HOẠT ĐỘNG (PORT 8888 • TLS)";
                 lblStatus.ForeColor = Color.FromArgb(46, 204, 113);
                 btnToggleServer.Text = "⏹ Dừng Server";
                 btnToggleServer.BackColor = Color.FromArgb(192, 57, 43);
 
-                Log("✓ Đã mở cổng TCP 8888. Sẵn sàng nhận kết nối...");
+                Log($"🔒 Đã bật mã hóa TLS 1.2/1.3 (SHA-256: {certThumb[..16]}...).");
+                Log("✓ Đã mở cổng TCP 8888 (TLS). Sẵn sàng nhận kết nối...");
 
                 Task.Run(async () =>
                 {
@@ -113,12 +122,20 @@ namespace PocketLog.Server
             try { tcpListener?.Stop(); } catch { }
             tcpListener = null;
 
+            foreach (var st in clientStreams.Values.ToList())
+            {
+                try { st.Dispose(); } catch { }
+            }
+            clientStreams.Clear();
+
             foreach (var client in connectedClients.Keys.ToList())
             {
                 try { client.Close(); } catch { }
             }
             connectedClients.Clear();
             clientSendLocks.Clear();
+            try { serverCertificate?.Dispose(); } catch { }
+            serverCertificate = null;
 
             if (!IsDisposed)
             {
@@ -136,15 +153,31 @@ namespace PocketLog.Server
             string remoteEp = "Unknown";
             try { remoteEp = client.Client.RemoteEndPoint?.ToString() ?? "Unknown"; } catch { }
 
-            NetworkStream stream = client.GetStream();
+            SslStream? sslStream = null;
             try
             {
+                if (serverCertificate == null)
+                    throw new InvalidOperationException("Chưa khởi tạo chứng chỉ TLS trên máy chủ.");
+
+                sslStream = new SslStream(client.GetStream(), leaveInnerStreamOpen: false);
+                using (var hsCts = new CancellationTokenSource(8000))
+                {
+                    await sslStream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                    {
+                        ServerCertificate = serverCertificate,
+                        ClientCertificateRequired = false,
+                        EnabledSslProtocols = TlsHelper.SupportedTlsProtocols,
+                        CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+                    }, hsCts.Token);
+                }
+
+                clientStreams[client] = sslStream;
                 while (client.Connected && isRunning)
                 {
-                    TcpPacket? packet = await TcpPacketHelper.ReadPacketAsync(stream);
+                    TcpPacket? packet = await TcpPacketHelper.ReadPacketAsync(sslStream);
                     if (packet == null) break;
 
-                    await ProcessPacketAsync(client, stream, packet);
+                    await ProcessPacketAsync(client, sslStream, packet);
                 }
             }
             catch (Exception ex)
@@ -157,10 +190,12 @@ namespace PocketLog.Server
             finally
             {
                 connectedClients.TryRemove(client, out _);
+                clientStreams.TryRemove(client, out _);
                 if (clientSendLocks.TryRemove(client, out var sem))
                 {
                     try { sem.Dispose(); } catch { }
                 }
+                try { sslStream?.Dispose(); } catch { }
                 try { client.Close(); } catch { }
 
                 if (isRunning && !IsDisposed)
@@ -174,14 +209,15 @@ namespace PocketLog.Server
         private async Task SendToClientSafeAsync(TcpClient client, TcpPacket packet)
         {
             if (client == null || !client.Connected) return;
+            if (!clientStreams.TryGetValue(client, out Stream? stream)) return;
 
             var sendLock = clientSendLocks.GetOrAdd(client, _ => new SemaphoreSlim(1, 1));
             await sendLock.WaitAsync();
             try
             {
-                if (client.Connected)
+                if (client.Connected && clientStreams.TryGetValue(client, out stream))
                 {
-                    await TcpPacketHelper.SendPacketAsync(client.GetStream(), packet);
+                    await TcpPacketHelper.SendPacketAsync(stream, packet);
                 }
             }
             catch

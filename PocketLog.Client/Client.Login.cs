@@ -6,7 +6,9 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -780,7 +782,37 @@ namespace PocketLog.Client
                 }
 
                 await connectTask;
-                netStream = tcpClient.GetStream();
+                string tlsRejectedReason = null;
+                var sslStream = new SslStream(
+                    tcpClient.GetStream(),
+                    leaveInnerStreamOpen: false,
+                    TlsHelper.CreateTofuValidationCallback(ip, port, onRejectedReason: reason => tlsRejectedReason = reason));
+
+                try
+                {
+                    using var tlsCts = new CancellationTokenSource(6000);
+                    await sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                    {
+                        TargetHost = ip,
+                        EnabledSslProtocols = TlsHelper.SupportedTlsProtocols,
+                        CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+                    }, tlsCts.Token);
+                }
+                catch (Exception tlsEx)
+                {
+                    try { sslStream.Dispose(); } catch { }
+                    CloseCurrentSocket();
+                    if (lblStatus != null && !lblStatus.IsDisposed)
+                    {
+                        lblStatus.Text = !string.IsNullOrEmpty(tlsRejectedReason)
+                            ? tlsRejectedReason
+                            : $"Không thể thiết lập kết nối bảo mật TLS tới {ip}:{port} ({tlsEx.Message}).";
+                        lblStatus.ForeColor = clrRedDanger;
+                    }
+                    return false;
+                }
+
+                netStream = sslStream;
                 isConnected = true;
                 currentServerIp = ip;
                 currentServerPort = port;
