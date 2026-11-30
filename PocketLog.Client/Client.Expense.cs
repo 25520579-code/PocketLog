@@ -1452,21 +1452,9 @@ namespace PocketLog.Client
                     int nLim = string.IsNullOrEmpty(raw) ? 0 : (int.TryParse(raw, out int v) ? v : -1);
                     if (nLim >= 0)
                     {
-                        int projectedTotal = CalculateTotalAllocatedCategoryBudget(catName, nLim);
-                        if (nLim > 0 && totalBudgetLimit > 0 && projectedTotal > totalBudgetLimit)
-                        {
-                            bool confirmed = await ShowBudgetOverflowWarningDialogAsync(
-                                "Cảnh báo vượt hạn mức tháng",
-                                $"Hạn mức mới cho {cleanCatName} ({nLim:N0}đ) sẽ làm tổng hạn mức các danh mục lên {projectedTotal:N0}đ, vượt quá hạn mức tháng ({totalBudgetLimit:N0}đ) {(projectedTotal - totalBudgetLimit):N0}đ.\n\nBạn vẫn muốn lưu hạn mức này chứ?");
-                            if (!confirmed)
-                            {
-                                txtLim.Text = limit > 0 ? limit.ToString("N0") : "";
-                                return;
-                            }
-                        }
-
                         btnSetLim.Enabled = false;
                         categoryBudgets[catName] = nLim;
+                        totalBudgetLimit = CalculateTotalAllocatedCategoryBudget();
                         await SendPacketSafeAsync(TcpPacket.Create(PacketType.UPDATE_CATEGORY_BUDGET_REQ, new UpdateCategoryBudgetRequestDto
                         {
                             UserId = currentUserId,

@@ -238,7 +238,7 @@ END";
 
         public SyncDataResponseDto BuildSyncDataForUser(int userId, HashSet<int> onlineUserIds)
         {
-            var res = new SyncDataResponseDto { MonthlyBudget = 3500000 };
+            var res = new SyncDataResponseDto { MonthlyBudget = 0 };
             var userAvatarCache = new Dictionary<int, string>();
             string ResolveAvatarBase64(int uid, string? avatarPath)
             {
@@ -279,6 +279,8 @@ END";
                 using var r = cmdCB.ExecuteReader();
                 while (r.Read()) res.CategoryBudgets[r.GetString(0)] = r.GetInt32(1);
             }
+            res.MonthlyBudget = res.CategoryBudgets.Values.Where(v => v > 0).Sum();
+            res.MonthlyBudget = res.CategoryBudgets.Values.Where(v => v > 0).Sum();
 
             var friendIds = new HashSet<int>();
             var outgoingPendingIds = new HashSet<int>();
@@ -777,18 +779,24 @@ END";
                 del.Parameters.AddWithValue("@uid", req.UserId);
                 del.Parameters.AddWithValue("@cat", req.Category);
                 del.ExecuteNonQuery();
-                return;
             }
-            string upsertSql = @"
+            else
+            {
+                string upsertSql = @"
 IF EXISTS (SELECT 1 FROM UserCategoryBudgets WHERE UserID = @uid AND Category = @cat)
     UPDATE UserCategoryBudgets SET BudgetLimit = @lim WHERE UserID = @uid AND Category = @cat;
 ELSE
     INSERT INTO UserCategoryBudgets (UserID, Category, BudgetLimit) VALUES (@uid, @cat, @lim);";
-            using var cmd = new SqlCommand(upsertSql, conn);
-            cmd.Parameters.AddWithValue("@uid", req.UserId);
-            cmd.Parameters.AddWithValue("@cat", req.Category);
-            cmd.Parameters.AddWithValue("@lim", req.NewLimit);
-            cmd.ExecuteNonQuery();
+                using var cmd = new SqlCommand(upsertSql, conn);
+                cmd.Parameters.AddWithValue("@uid", req.UserId);
+                cmd.Parameters.AddWithValue("@cat", req.Category);
+                cmd.Parameters.AddWithValue("@lim", req.NewLimit);
+                cmd.ExecuteNonQuery();
+            }
+
+            using var syncCmd = new SqlCommand("UPDATE Users SET MonthlyBudget = ISNULL((SELECT SUM(BudgetLimit) FROM UserCategoryBudgets WHERE UserID = @uid), 0) WHERE UserID = @uid", conn);
+            syncCmd.Parameters.AddWithValue("@uid", req.UserId);
+            syncCmd.ExecuteNonQuery();
         }
 
         public UpdateProfileResponseDto UpdateUserProfile(UpdateProfileRequestDto? req)

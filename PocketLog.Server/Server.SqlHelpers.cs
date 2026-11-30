@@ -819,20 +819,29 @@ namespace PocketLog.Server
                         del.Parameters.AddWithValue("@cat", req.Category);
                         del.ExecuteNonQuery();
                     }
-                    return;
                 }
-                string upsertSql = @"
+                else
+                {
+                    string upsertSql = @"
 IF EXISTS (SELECT 1 FROM UserCategoryBudgets WHERE UserID = @uid AND Category = @cat)
     UPDATE UserCategoryBudgets SET BudgetLimit = @lim WHERE UserID = @uid AND Category = @cat;
 ELSE
     INSERT INTO UserCategoryBudgets (UserID, Category, BudgetLimit) VALUES (@uid, @cat, @lim);";
 
-                using (SqlCommand cmd = new SqlCommand(upsertSql, conn))
+                    using (SqlCommand cmd = new SqlCommand(upsertSql, conn))
+                    {
+                        cmd.Parameters.AddWithValue("@uid", req.UserId);
+                        cmd.Parameters.AddWithValue("@cat", req.Category);
+                        cmd.Parameters.AddWithValue("@lim", req.NewLimit);
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+
+                using (SqlCommand syncTotal = new SqlCommand(
+                    "UPDATE Users SET MonthlyBudget = ISNULL((SELECT SUM(BudgetLimit) FROM UserCategoryBudgets WHERE UserID = @uid), 0) WHERE UserID = @uid", conn))
                 {
-                    cmd.Parameters.AddWithValue("@uid", req.UserId);
-                    cmd.Parameters.AddWithValue("@cat", req.Category);
-                    cmd.Parameters.AddWithValue("@lim", req.NewLimit);
-                    cmd.ExecuteNonQuery();
+                    syncTotal.Parameters.AddWithValue("@uid", req.UserId);
+                    syncTotal.ExecuteNonQuery();
                 }
             }
         }
