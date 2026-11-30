@@ -125,8 +125,8 @@ namespace PocketLog.Client
         private bool likedPostsLoaded;
 
         // Hooks populated by Auth (Task 3) & Camera (Task 5) screens to preserve unsaved inputs across theme switches
-        private Func<(string Ip, string Port, string User, string Pass, bool ShowPass, bool IsRegister, string Budget)> authDraftCapture;
-        private Action<(string Ip, string Port, string User, string Pass, bool ShowPass, bool IsRegister, string Budget)> authDraftRestore;
+        private Func<(string Ip, string Port, string User, string UserHandle, string Pass, bool ShowPass, bool IsRegister)> authDraftCapture;
+        private Action<(string Ip, string Port, string User, string UserHandle, string Pass, bool ShowPass, bool IsRegister)> authDraftRestore;
         private Func<CameraDraftState> cameraDraftCapture;
         private Action<CameraDraftState> cameraDraftRestore;
 

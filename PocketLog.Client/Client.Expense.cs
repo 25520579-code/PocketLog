@@ -1066,9 +1066,9 @@ namespace PocketLog.Client
 
                         Rectangle rInner = itemRow.InnerCardBounds;
                         int textMaxW = Math.Max(96, rInner.Width - selBtnW - 36);
-                        var r1 = MakeLabel($"{GetCategoryShortClean(debt.Category)}  •  {debt.Title}", rInner.Left + 16, rInner.Top + 10, 9.2F, FontStyle.Bold, clrTextMain, textMaxW);
-                        var r2 = MakeLabel($"{roleTag}  •  {debt.MyShare:N0}đ", rInner.Left + 16, rInner.Top + 37, 8.8F, FontStyle.Bold, rowIsDebtor ? clrRedDanger : positiveColor, textMaxW);
-                        var r3 = MakeLabel($"{debt.Time}  •  {(debt.IsSentProof ? "Đã gửi bill" : "Chưa gửi bill")}", rInner.Left + 16, rInner.Top + 64, 8.2F, FontStyle.Regular, clrTextMuted, textMaxW);
+                        var r1 = MakeLabel($"{GetCategoryShortClean(debt.Category)} - {(debt.Title ?? "").Replace(" • ", " - ").Replace("•", "-")}", rInner.Left + 16, rInner.Top + 10, 9.2F, FontStyle.Bold, clrTextMain, textMaxW);
+                        var r2 = MakeLabel($"{roleTag} - {debt.MyShare:N0}đ", rInner.Left + 16, rInner.Top + 37, 8.8F, FontStyle.Bold, rowIsDebtor ? clrRedDanger : positiveColor, textMaxW);
+                        var r3 = MakeLabel($"{debt.Time} - {(debt.IsSentProof ? "Đã gửi bill" : "Chưa gửi bill")}", rInner.Left + 16, rInner.Top + 64, 8.2F, FontStyle.Regular, clrTextMuted, textMaxW);
 
                         var btnSelectDebt = MakeBtn(
                             isSelected ? "Đang chọn" : (rowIsDebtor ? "Trả ngay" : "Kiểm tra"),

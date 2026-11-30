@@ -54,23 +54,22 @@ namespace PocketLog.Server
                 if (req.IsRegister)
                 {
                     string checkSql = @"SELECT COUNT(1) FROM Users 
-                                        WHERE LOWER(Username) = @u OR LOWER(FullName) = @raw";
+                                        WHERE LOWER(Username) = @u";
                     using (SqlCommand chkCmd = new SqlCommand(checkSql, conn))
                     {
                         chkCmd.Parameters.AddWithValue("@u", cleanUsername);
-                        chkCmd.Parameters.AddWithValue("@raw", rawInput.ToLower());
                         int exists = Convert.ToInt32(chkCmd.ExecuteScalar());
                         if (exists > 0)
                         {
                             return new LoginResponseDto
                             {
                                 Success = false,
-                                Message = "Tài khoản này đã tồn tại! Vui lòng chọn Đăng nhập."
+                                Message = "ID người dùng này đã tồn tại! Vui lòng chọn ID khác hoặc Đăng nhập."
                             };
                         }
                     }
 
-                    int initBudget = req.InitialBudget > 0 ? req.InitialBudget : 3500000;
+                    int initBudget = req.InitialBudget >= 0 ? req.InitialBudget : 0;
                     string displayFullName = string.IsNullOrWhiteSpace(req.FullName) ? rawInput : req.FullName.Trim();
                     string passHash = HashPassword(passInput);
 

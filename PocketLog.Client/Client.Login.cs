@@ -321,7 +321,7 @@ namespace PocketLog.Client
             {
                 Name = "cardAuth",
                 Location = new Point(0, y),
-                Size = new Size(w, 390),
+                Size = new Size(w, 474),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 CornerRadius = 24,
                 ElevationLevel = 2,
@@ -371,19 +371,26 @@ namespace PocketLog.Client
             gridSeg.Controls.Add(btnModeReg, 1, 0);
             segTrack.Controls.Add(gridSeg);
 
-            Label lblUserTitle = MakeLabel("Tên tài khoản hoặc họ tên hiển thị", authPadX, authTopY + 78, 9.5F, FontStyle.Bold, clrTextMain, authFieldW);
+            Label lblUserTitle = MakeLabel("Tên hiển thị", authPadX, authTopY + 78, 9.5F, FontStyle.Bold, clrTextMain, authFieldW);
             lblUserTitle.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            var txtUsername = MakeTextBox("", "Nhập tên tài khoản...", authPadX, authTopY + 106, authFieldW, 44, clrCardBg);
+            var txtUsername = MakeTextBox("", "Nhập tên hiển thị", authPadX, authTopY + 106, authFieldW, 44, clrCardBg);
             txtUsername.Name = "txtUsername";
             txtUsername.BorderRadius = 14;
             txtUsername.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-            Label lblPassTitle = MakeLabel("Mật khẩu", authPadX, authTopY + 162, 9.5F, FontStyle.Bold, clrTextMain, authFieldW);
+            Label lblUserIdTitle = MakeLabel("ID người dùng", authPadX, authTopY + 162, 9.5F, FontStyle.Bold, clrTextMain, authFieldW);
+            lblUserIdTitle.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            var txtUserId = MakeTextBox("", "Nhập ID người dùng", authPadX, authTopY + 190, authFieldW, 44, clrCardBg);
+            txtUserId.Name = "txtUserId";
+            txtUserId.BorderRadius = 14;
+            txtUserId.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
+            Label lblPassTitle = MakeLabel("Mật khẩu", authPadX, authTopY + 246, 9.5F, FontStyle.Bold, clrTextMain, authFieldW);
             lblPassTitle.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             var passRow = new BufferedTableLayout
             {
-                Location = new Point(authPadX, authTopY + 190),
+                Location = new Point(authPadX, authTopY + 274),
                 Size = new Size(authFieldW, 44),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 ColumnCount = 2,
@@ -393,7 +400,7 @@ namespace PocketLog.Client
             passRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 50F));
             passRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            var txtPassword = MakeTextBox("", "Nhập mật khẩu...", 0, 0, 100, 44, clrCardBg);
+            var txtPassword = MakeTextBox("", "Nhập mật khẩu", 0, 0, 100, 44, clrCardBg);
             txtPassword.Name = "txtPassword";
             txtPassword.BorderRadius = 14;
             txtPassword.PasswordChar = '●';
@@ -416,17 +423,8 @@ namespace PocketLog.Client
             passRow.Controls.Add(txtPassword, 0, 0);
             passRow.Controls.Add(btnTogglePass, 1, 0);
 
-            Label lblInitBudget = MakeLabel("Hạn mức chi tiêu tháng (VNĐ)", authPadX, authTopY + 246, 9.5F, FontStyle.Bold, accentText, authFieldW);
-            lblInitBudget.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            var txtInitBudget = MakeTextBox("3500000", "Ví dụ: 3500000", authPadX, authTopY + 274, authFieldW, 42, clrCardBg, true);
-            txtInitBudget.Name = "txtInitBudget";
-            txtInitBudget.BorderRadius = 14;
-            txtInitBudget.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            lblInitBudget.Visible = false;
-            txtInitBudget.Visible = false;
-
             string defaultHint = string.IsNullOrEmpty(initialNotice)
-                ? "Nhập tài khoản đã có để đăng nhập vào hệ thống."
+                ? "Nhập ID người dùng và mật khẩu để đăng nhập."
                 : initialNotice;
 
             Label lblAuthStatus = MakeLabel(
@@ -478,16 +476,20 @@ namespace PocketLog.Client
                     btnModeLogin.FillColor = Color.Transparent;
                     btnModeLogin.ForeColor = clrIndigo;
 
-                    lblInitBudget.Visible = true;
-                    txtInitBudget.Visible = true;
-                    lblAuthStatus.Location = new Point(authPadX, authTopY + 322);
-                    btnSubmitAuth.Location = new Point(authPadX, authTopY + 382);
-                    cardAuth.Height = 464;
-                    txtUsername.PlaceholderText = "Nhập tên hiển thị / tài khoản mới...";
+                    lblUserTitle.Visible = true;
+                    txtUsername.Visible = true;
+                    lblUserIdTitle.Location = new Point(authPadX, authTopY + 162);
+                    txtUserId.Location = new Point(authPadX, authTopY + 190);
+                    lblPassTitle.Location = new Point(authPadX, authTopY + 246);
+                    passRow.Location = new Point(authPadX, authTopY + 274);
+                    lblAuthStatus.Location = new Point(authPadX, authTopY + 332);
+                    btnSubmitAuth.Location = new Point(authPadX, authTopY + 392);
+                    cardAuth.Height = 474;
+                    txtUsername.PlaceholderText = "Nhập tên hiển thị";
                     btnSubmitAuth.Text = "Tạo tài khoản";
                     if (updateStatusHint)
                     {
-                        lblAuthStatus.Text = "Điền tên hiển thị, mật khẩu và hạn mức chi tiêu tháng.";
+                        lblAuthStatus.Text = "Điền tên hiển thị, ID người dùng và mật khẩu.";
                         lblAuthStatus.ForeColor = clrTextMuted;
                     }
                 }
@@ -498,17 +500,20 @@ namespace PocketLog.Client
                     btnModeReg.FillColor = Color.Transparent;
                     btnModeReg.ForeColor = clrIndigo;
 
-                    lblInitBudget.Visible = false;
-                    txtInitBudget.Visible = false;
+                    lblUserTitle.Visible = false;
+                    txtUsername.Visible = false;
+                    lblUserIdTitle.Location = new Point(authPadX, authTopY + 78);
+                    txtUserId.Location = new Point(authPadX, authTopY + 106);
+                    lblPassTitle.Location = new Point(authPadX, authTopY + 162);
+                    passRow.Location = new Point(authPadX, authTopY + 190);
                     lblAuthStatus.Location = new Point(authPadX, authTopY + 248);
                     btnSubmitAuth.Location = new Point(authPadX, authTopY + 308);
                     cardAuth.Height = 390;
-                    txtUsername.PlaceholderText = "Nhập tên tài khoản...";
                     btnSubmitAuth.Text = "Đăng nhập";
                     if (updateStatusHint)
                     {
                         lblAuthStatus.Text = string.IsNullOrEmpty(initialNotice)
-                            ? "Nhập tài khoản đã có để đăng nhập vào hệ thống."
+                            ? "Nhập ID người dùng và mật khẩu để đăng nhập."
                             : initialNotice;
                         lblAuthStatus.ForeColor = string.IsNullOrEmpty(initialNotice) ? clrTextMuted : clrRedDanger;
                     }
@@ -555,12 +560,20 @@ namespace PocketLog.Client
                 string ip = string.IsNullOrWhiteSpace(txtServerIp.Text) ? "127.0.0.1" : txtServerIp.Text.Trim();
                 int.TryParse(txtServerPort.Text.Trim(), out int port);
                 if (port <= 0) port = 8888;
-                string user = txtUsername.Text.Trim();
+                string user = isRegisterMode ? txtUsername.Text.Trim() : "";
+                string userIdHandle = txtUserId.Text.Trim().TrimStart('@');
                 string pass = txtPassword.Text.Trim();
 
-                if (string.IsNullOrEmpty(user))
+                if (isRegisterMode && string.IsNullOrEmpty(user))
                 {
-                    lblAuthStatus.Text = "Vui lòng nhập tên tài khoản!";
+                    lblAuthStatus.Text = "Vui lòng nhập tên hiển thị!";
+                    lblAuthStatus.ForeColor = clrRedDanger;
+                    return;
+                }
+
+                if (string.IsNullOrEmpty(userIdHandle))
+                {
+                    lblAuthStatus.Text = "Vui lòng nhập ID người dùng!";
                     lblAuthStatus.ForeColor = clrRedDanger;
                     return;
                 }
@@ -584,7 +597,7 @@ namespace PocketLog.Client
                     btnSubmitAuth.Enabled = true;
                 };
 
-                bool ok = await ConnectAndAuthenticateAsync(ip, port, user, pass, isRegisterMode, txtInitBudget.Text, lblAuthStatus);
+                bool ok = await ConnectAndAuthenticateAsync(ip, port, user, userIdHandle, pass, isRegisterMode, lblAuthStatus);
                 if (page.IsDisposed || btnSubmitAuth.IsDisposed) return;
                 if (!ok)
                 {
@@ -595,12 +608,13 @@ namespace PocketLog.Client
             cardAuth.Controls.AddRange(new Control[]
             {
                 segTrack, lblUserTitle, txtUsername,
+                lblUserIdTitle, txtUserId,
                 lblPassTitle, passRow,
-                lblInitBudget, txtInitBudget,
                 lblAuthStatus, btnSubmitAuth
             });
 
             col.Controls.Add(cardAuth);
+            ApplyAuthMode(false, updateStatusHint: true);
             col.Height = y + cardAuth.Height + 20;
 
             authDraftCapture = () =>
@@ -611,10 +625,10 @@ namespace PocketLog.Client
                     txtServerIp.Text,
                     txtServerPort.Text,
                     txtUsername.Text,
+                    txtUserId.Text,
                     txtPassword.Text,
                     isPasswordShown,
-                    isRegisterMode,
-                    txtInitBudget.Text
+                    isRegisterMode
                 );
             };
 
@@ -622,13 +636,13 @@ namespace PocketLog.Client
             {
                 if (txtServerIp.IsDisposed || txtPassword.IsDisposed)
                     return;
-                if (draft.Ip == null && draft.User == null && draft.Pass == null)
+                if (draft.Ip == null && draft.User == null && draft.UserHandle == null && draft.Pass == null)
                     return;
                 txtServerIp.Text = draft.Ip ?? "";
                 txtServerPort.Text = draft.Port ?? "";
                 txtUsername.Text = draft.User ?? "";
+                txtUserId.Text = draft.UserHandle ?? "";
                 txtPassword.Text = draft.Pass ?? "";
-                txtInitBudget.Text = string.IsNullOrEmpty(draft.Budget) ? "3500000" : draft.Budget;
                 ApplyAuthMode(draft.IsRegister, updateStatusHint: string.IsNullOrEmpty(initialNotice));
                 ApplyPasswordVisibility(draft.ShowPass);
             };
@@ -743,7 +757,7 @@ namespace PocketLog.Client
             catch { }
         }
 
-        private async Task<bool> ConnectAndAuthenticateAsync(string ip, int port, string username, string password, bool isRegister, string initBudgetStr, Label lblStatus)
+        private async Task<bool> ConnectAndAuthenticateAsync(string ip, int port, string displayName, string userHandle, string password, bool isRegister, Label lblStatus)
         {
             try
             {
@@ -771,18 +785,15 @@ namespace PocketLog.Client
                 currentServerPort = port;
                 SaveServerEndpoint(ip, port);
 
-                int.TryParse(initBudgetStr.Replace(".", "").Replace(",", ""), out int customBudget);
-                if (customBudget <= 0) customBudget = 3500000;
-
                 _ = Task.Run(() => ListenFromServerLoopAsync());
 
                 var loginReq = new LoginRequestDto
                 {
-                    Username = username,
-                    FullName = username,
+                    Username = userHandle,
+                    FullName = displayName,
                     Password = password,
                     IsRegister = isRegister,
-                    InitialBudget = customBudget
+                    InitialBudget = 0
                 };
                 await SendPacketSafeAsync(TcpPacket.Create(PacketType.LOGIN_REQ, loginReq));
 
