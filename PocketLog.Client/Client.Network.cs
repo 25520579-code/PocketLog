@@ -61,7 +61,7 @@ namespace PocketLog.Client
                                     currentUsername = res.Username;
                                     currentFullName = res.FullName;
                                     currentAvatarBase64 = res.AvatarBase64 ?? "";
-                                    totalBudgetLimit = res.MonthlyBudget;
+                                    totalBudgetLimit = ResolveSyncedMonthlyBudget(res.MonthlyBudget, categorySum: null);
                                     InitializeDefaultBudgets();
 
                                     Bitmap loginAvt = !string.IsNullOrEmpty(currentAvatarBase64)
@@ -419,17 +419,21 @@ namespace PocketLog.Client
                 ? $"Tháng {DateTime.Now.Month}/{DateTime.Now.Year}"
                 : data.CurrentMonthLabel.Trim();
             currentExpenseResetAt = data.ExpenseResetAt ?? "";
-            totalBudgetLimit = Math.Max(0, data.MonthlyBudget);
 
             InitializeDefaultBudgets();
+            long syncedCategorySum = 0;
             if (data.CategoryBudgets != null)
             {
                 foreach (var kv in data.CategoryBudgets)
                 {
                     if (kv.Value > 0)
+                    {
                         categoryBudgets[kv.Key] = kv.Value;
+                        syncedCategorySum += kv.Value;
+                    }
                 }
             }
+            totalBudgetLimit = ResolveSyncedMonthlyBudget(data.MonthlyBudget, (int)Math.Min(int.MaxValue, syncedCategorySum));
 
             myFriends.Clear();
             foreach (var f in data.MyFriends)
@@ -630,6 +634,143 @@ namespace PocketLog.Client
 
             uint idx = unchecked((uint)((post?.AuthorId ?? 0) + (post?.PostId ?? 0))) % (uint)FriendSocialPhotoPalette.Length;
             return FriendSocialPhotoPalette[idx];
+        }
+
+        private static readonly object MonthlyBudgetPrefsLock = new object();
+
+        private static string GetMonthlyBudgetPrefsPath()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PocketLog");
+            return Path.Combine(dir, "monthly_budget_prefs.txt");
+        }
+
+        private string GetMonthlyBudgetPrefsKey()
+        {
+            string host = string.IsNullOrWhiteSpace(currentServerIp) ? "127.0.0.1" : currentServerIp.Trim().ToLowerInvariant();
+            return $"{host}:{currentServerPort}:{currentUserId}";
+        }
+
+        private static Dictionary<string, (int ManualBudget, int LastServerBudget)> ReadMonthlyBudgetPrefsMap()
+        {
+            var map = new Dictionary<string, (int, int)>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string path = GetMonthlyBudgetPrefsPath();
+                if (!File.Exists(path)) return map;
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    string[] parts = line.Split('|');
+                    if (parts.Length >= 3 &&
+                        !string.IsNullOrWhiteSpace(parts[0]) &&
+                        int.TryParse(parts[1], out int manualVal) &&
+                        int.TryParse(parts[2], out int lastSrvVal))
+                    {
+                        map[parts[0].Trim()] = (Math.Max(0, manualVal), lastSrvVal);
+                    }
+                }
+            }
+            catch { }
+            return map;
+        }
+
+        private static void WriteMonthlyBudgetPrefsMap(Dictionary<string, (int ManualBudget, int LastServerBudget)> map)
+        {
+            try
+            {
+                string path = GetMonthlyBudgetPrefsPath();
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                var lines = new List<string>(map.Count);
+                foreach (var kv in map)
+                {
+                    lines.Add($"{kv.Key}|{kv.Value.ManualBudget}|{kv.Value.LastServerBudget}");
+                }
+                File.WriteAllLines(path, lines);
+            }
+            catch { }
+        }
+
+        private void SaveManualMonthlyBudgetOverride(int manualBudget)
+        {
+            if (currentUserId <= 0) return;
+            lock (MonthlyBudgetPrefsLock)
+            {
+                var map = ReadMonthlyBudgetPrefsMap();
+                string key = GetMonthlyBudgetPrefsKey();
+                int lastSrv = map.TryGetValue(key, out var existing) ? existing.LastServerBudget : -1;
+                map[key] = (Math.Max(0, manualBudget), lastSrv);
+                WriteMonthlyBudgetPrefsMap(map);
+            }
+        }
+
+        private void EnsureManualMonthlyBudgetPinned(int currentBudget)
+        {
+            if (currentUserId <= 0) return;
+            lock (MonthlyBudgetPrefsLock)
+            {
+                var map = ReadMonthlyBudgetPrefsMap();
+                string key = GetMonthlyBudgetPrefsKey();
+                if (!map.ContainsKey(key))
+                {
+                    map[key] = (Math.Max(0, currentBudget), -1);
+                    WriteMonthlyBudgetPrefsMap(map);
+                }
+            }
+        }
+
+        private int ResolveSyncedMonthlyBudget(int serverMonthlyBudget, int? categorySum)
+        {
+            int safeServer = Math.Max(0, serverMonthlyBudget);
+            if (currentUserId <= 0) return safeServer;
+
+            lock (MonthlyBudgetPrefsLock)
+            {
+                var map = ReadMonthlyBudgetPrefsMap();
+                string key = GetMonthlyBudgetPrefsKey();
+                if (!map.TryGetValue(key, out var pref))
+                {
+                    return safeServer;
+                }
+
+                if (!categorySum.HasValue)
+                {
+                    return pref.ManualBudget;
+                }
+
+                if (safeServer == pref.ManualBudget)
+                {
+                    if (pref.LastServerBudget != safeServer)
+                    {
+                        map[key] = (pref.ManualBudget, safeServer);
+                        WriteMonthlyBudgetPrefsMap(map);
+                    }
+                    return pref.ManualBudget;
+                }
+
+                // Old/un-updated servers overwrite MonthlyBudget with sum of CategoryBudgets on sync.
+                if (safeServer == categorySum.Value && pref.ManualBudget != categorySum.Value)
+                {
+                    if (pref.LastServerBudget != safeServer)
+                    {
+                        map[key] = (pref.ManualBudget, safeServer);
+                        WriteMonthlyBudgetPrefsMap(map);
+                    }
+                    return pref.ManualBudget;
+                }
+
+                if (pref.LastServerBudget >= 0 && safeServer != pref.LastServerBudget)
+                {
+                    map[key] = (safeServer, safeServer);
+                    WriteMonthlyBudgetPrefsMap(map);
+                    return safeServer;
+                }
+
+                if (pref.LastServerBudget != safeServer)
+                {
+                    map[key] = (pref.ManualBudget, safeServer);
+                    WriteMonthlyBudgetPrefsMap(map);
+                }
+                return pref.ManualBudget;
+            }
         }
 
         private void CloseCurrentSocket()

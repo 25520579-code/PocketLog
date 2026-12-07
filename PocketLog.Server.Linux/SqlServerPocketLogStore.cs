@@ -299,8 +299,6 @@ END";
                 using var r = cmdCB.ExecuteReader();
                 while (r.Read()) res.CategoryBudgets[r.GetString(0)] = r.GetInt32(1);
             }
-            res.MonthlyBudget = res.CategoryBudgets.Values.Where(v => v > 0).Sum();
-            res.MonthlyBudget = res.CategoryBudgets.Values.Where(v => v > 0).Sum();
 
             var friendIds = new HashSet<int>();
             var outgoingPendingIds = new HashSet<int>();
@@ -813,10 +811,6 @@ ELSE
                 cmd.Parameters.AddWithValue("@lim", req.NewLimit);
                 cmd.ExecuteNonQuery();
             }
-
-            using var syncCmd = new SqlCommand("UPDATE Users SET MonthlyBudget = ISNULL((SELECT SUM(BudgetLimit) FROM UserCategoryBudgets WHERE UserID = @uid), 0) WHERE UserID = @uid", conn);
-            syncCmd.Parameters.AddWithValue("@uid", req.UserId);
-            syncCmd.ExecuteNonQuery();
         }
 
         public UpdateProfileResponseDto UpdateUserProfile(UpdateProfileRequestDto? req)

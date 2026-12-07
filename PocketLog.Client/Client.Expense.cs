@@ -1218,6 +1218,7 @@ namespace PocketLog.Client
 
                     btnSetTotal.Enabled = false;
                     totalBudgetLimit = nTot;
+                    SaveManualMonthlyBudgetOverride(nTot);
                     await SendPacketSafeAsync(TcpPacket.Create(PacketType.UPDATE_BUDGET_REQ, new UpdateBudgetRequestDto
                     {
                         UserId = currentUserId,
@@ -1232,7 +1233,7 @@ namespace PocketLog.Client
 
             string cycleInfoText = string.IsNullOrWhiteSpace(currentExpenseResetAt)
                 ? $"Kỳ thống kê: {currentMonthLabel}"
-                : $"{currentMonthLabel} • Reset {currentExpenseResetAt}";
+                : $"{currentMonthLabel} - Đã reset vào {currentExpenseResetAt}";
             var lblCycleMonth = MakeLabel(cycleInfoText, 0, 0, 8.2F, FontStyle.Regular, clrTextMuted, 200);
             lblCycleMonth.AutoEllipsis = true;
             lblCycleMonth.TextAlign = ContentAlignment.MiddleLeft;
@@ -1452,9 +1453,23 @@ namespace PocketLog.Client
                     int nLim = string.IsNullOrEmpty(raw) ? 0 : (int.TryParse(raw, out int v) ? v : -1);
                     if (nLim >= 0)
                     {
+                        int oldLim = categoryBudgets.TryGetValue(catName, out int curLim) ? curLim : 0;
+                        int projectedAlloc = CalculateTotalAllocatedCategoryBudget(catName, nLim);
+                        if (totalBudgetLimit > 0 && nLim > oldLim && projectedAlloc > totalBudgetLimit)
+                        {
+                            bool confirmed = await ShowBudgetOverflowWarningDialogAsync(
+                                "Cảnh báo vượt hạn mức tháng",
+                                $"Tổng hạn mức các danh mục sau khi cập nhật ({projectedAlloc:N0}đ) đang vượt hạn mức tháng ({totalBudgetLimit:N0}đ) là {(projectedAlloc - totalBudgetLimit):N0}đ.\n\nBạn vẫn muốn lưu hạn mức danh mục này chứ?");
+                            if (!confirmed)
+                            {
+                                txtLim.Text = oldLim > 0 ? oldLim.ToString("N0") : "";
+                                return;
+                            }
+                        }
+
                         btnSetLim.Enabled = false;
+                        EnsureManualMonthlyBudgetPinned(totalBudgetLimit);
                         categoryBudgets[catName] = nLim;
-                        totalBudgetLimit = CalculateTotalAllocatedCategoryBudget();
                         await SendPacketSafeAsync(TcpPacket.Create(PacketType.UPDATE_CATEGORY_BUDGET_REQ, new UpdateCategoryBudgetRequestDto
                         {
                             UserId = currentUserId,
@@ -1699,7 +1714,7 @@ namespace PocketLog.Client
                     ? (string.IsNullOrWhiteSpace(p.CaptionInside) ? cleanCat : p.CaptionInside.Trim())
                     : p.NoteTop.Trim();
                 string sub = friendsShare > 0
-                    ? $"Bạn chi trả • Tổng bill {p.Amount:N0}đ (Tag: {string.Join(", ", p.TaggedFriends ?? new List<string>())})"
+                    ? $"Bạn chi trả - Tổng bill {p.Amount:N0}đ (Tag: {string.Join(", ", p.TaggedFriends ?? new List<string>())})"
                     : "Chi tiêu cá nhân";
                 entries.Add((title, sub, myShare, p.CountsInCurrentCycle, false, p.Time));
             }
@@ -1708,14 +1723,14 @@ namespace PocketLog.Client
             {
                 string title = string.IsNullOrWhiteSpace(d.Title) ? cleanCat : d.Title.Trim();
                 string st = d.IsConfirmedPaid ? "Đã tất toán" : (d.IsSentProof ? "Đã gửi bill" : "Chưa thanh toán");
-                string sub = $"Được {d.CreditorName} gắn tag chia bill • {st}";
+                string sub = $"Được {d.CreditorName} gắn tag chia bill - {st}";
                 entries.Add((title, sub, d.MyShare, d.CountsInCurrentCycle, true, d.Time));
             }
 
-            int hostW = Math.Max(340, this.ClientSize.Width);
-            int hostH = Math.Max(420, this.ClientSize.Height);
-            int cardW = Math.Clamp(hostW - 40, 320, 480);
-            int cardH = Math.Clamp(hostH - 72, 360, 560);
+            int hostW = Math.Max(360, this.ClientSize.Width);
+            int hostH = Math.Max(460, this.ClientSize.Height);
+            int cardW = Math.Clamp(hostW - 24, 340, 540);
+            int cardH = Math.Clamp(hostH - 44, 400, 620);
 
             using var dialog = new Form
             {
@@ -1749,9 +1764,21 @@ namespace PocketLog.Client
             dialog.Controls.Add(card);
 
             const int pad = 18;
-            var iconBadge = MakeSoftIconBadge(GetCategoryIcon(catName), pad, 16, 40, 12, badgeBg, catAccent);
-            var lblTitle = MakeLabel($"Lịch sử: {cleanCat}", pad + 50, 14, 11F, FontStyle.Bold, clrTextMain, cardW - pad * 2 - 90);
-            var lblSub = MakeLabel($"{currentMonthLabel} • Đã tiêu kỳ này: {totalCatSpent:N0}đ", pad + 50, 39, 8.4F, FontStyle.Bold, catAccent, cardW - pad * 2 - 90);
+            var iconBadge = MakeSoftIconBadge(GetCategoryIcon(catName), pad, 16, 42, 12, badgeBg, catAccent);
+            int headerTextX = pad + 54;
+            int headerTextW = Math.Max(140, cardW - pad - headerTextX - 44);
+            var lblTitle = MakeLabel($"Lịch sử: {cleanCat}", headerTextX, 14, 11F, FontStyle.Bold, clrTextMain, headerTextW);
+
+            string subText = $"{currentMonthLabel} - Đã tiêu kỳ này: {totalCatSpent:N0}đ";
+            int subLines = 1;
+            using (Font subMeasureFont = FontMedium(8.4F))
+            {
+                int subTextW = TextRenderer.MeasureText(subText, subMeasureFont, new Size(2000, 100), TextFormatFlags.SingleLine).Width;
+                if (subTextW > headerTextW) subLines = 2;
+            }
+            int subY = Math.Max(48, lblTitle.Bottom + 6);
+            var lblSub = MakeLabel(subText, headerTextX, subY, 8.4F, FontStyle.Bold, catAccent, headerTextW, lines: subLines);
+            lblSub.Height += 4;
 
             var btnCloseTop = MakeBtn("", cardW - pad - 34, 16, 34, 34, 17, clrInputBg, clrTextMuted, clrBorderLight, 1, 9F);
             btnCloseTop.Image = CreateVectorIcon(UiIcon.Close, clrTextMuted, 14);
@@ -1760,17 +1787,20 @@ namespace PocketLog.Client
             AttachControlImageDisposal(btnCloseTop);
             btnCloseTop.Click += (s, e) => dialog.Close();
 
+            int headerBottom = Math.Max(Math.Max(iconBadge.Bottom, btnCloseTop.Bottom), lblSub.Bottom) + 14;
             var divider = new Panel
             {
-                Location = new Point(pad, 68),
+                Location = new Point(pad, headerBottom),
                 Size = new Size(cardW - pad * 2, 1),
                 BackColor = clrBorderLight
             };
 
+            int scrollTop = divider.Bottom + 10;
+            const int footerH = 62;
             var scrollHist = new AndroidOverlayScrollPanel(this)
             {
-                Location = new Point(pad, 76),
-                Size = new Size(cardW - pad * 2, cardH - 76 - 58),
+                Location = new Point(pad, scrollTop),
+                Size = new Size(cardW - pad * 2, Math.Max(160, cardH - scrollTop - footerH)),
                 BackColor = clrCardBg,
                 CenterColumnMode = false
             };
@@ -1815,15 +1845,15 @@ namespace PocketLog.Client
                     };
                     string amtStr = $"{item.Amount:N0}đ";
                     int amtW;
-                    using (Font amtFont = FontBold(9.5F))
+                    using (Font amtFont = FontMedium(9.5F))
                     {
-                        amtW = Math.Max(78, TextRenderer.MeasureText(amtStr, amtFont, new Size(200, 30), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + 10);
+                        amtW = Math.Max(84, TextRenderer.MeasureText(amtStr, amtFont, new Size(260, 40), TextFormatFlags.SingleLine).Width + 16);
                     }
                     int leftW = Math.Max(100, rowW - amtW - 26);
 
-                    var lTitle = MakeLabel(item.Title, 12, 10, 9.2F, FontStyle.Bold, item.IsInCycle ? clrTextMain : clrTextMuted, leftW);
+                    var lTitle = MakeLabel(item.Title.Replace(" • ", " - ").Replace("•", " - "), 12, 10, 9.2F, FontStyle.Bold, item.IsInCycle ? clrTextMain : clrTextMuted, leftW);
                     string cycleNote = item.IsInCycle ? item.Sub : $"[Trước reset] {item.Sub}";
-                    var lDetail = MakeLabel($"{item.Time} • {cycleNote}", 12, 34, 8.0F, FontStyle.Regular, clrTextMuted, leftW, lines: 2);
+                    var lDetail = MakeLabel($"{item.Time} - {cycleNote}", 12, Math.Max(34, lTitle.Bottom + 3), 8.0F, FontStyle.Regular, clrTextMuted, leftW, lines: 2);
                     var lAmt = MakeLabel(amtStr, rowW - amtW - 12, 10, 9.5F, FontStyle.Bold,
                         !item.IsInCycle ? clrTextMuted : (item.IsSplitDebtor ? clrRedDanger : catAccent), amtW);
                     lAmt.TextAlign = ContentAlignment.MiddleRight;
@@ -1837,7 +1867,7 @@ namespace PocketLog.Client
             listCol.Height = Math.Max(scrollHist.ClientSize.Height, rowY + 4);
             scrollHist.SyncLayout();
 
-            var btnCloseBottom = MakeBtn("Đóng", cardW - pad - 104, cardH - 48, 104, 36, 13, clrSoftGreenBg, isDarkMode ? clrAccentSecondary : clrPrimaryGreen, clrSoftGreenBorder, 1, 9.0F);
+            var btnCloseBottom = MakeBtn("Đóng", cardW - pad - 104, cardH - 50, 104, 36, 13, clrSoftGreenBg, isDarkMode ? clrAccentSecondary : clrPrimaryGreen, clrSoftGreenBorder, 1, 9.0F);
             btnCloseBottom.Click += (s, e) => dialog.Close();
 
             card.Controls.AddRange(new Control[] { iconBadge, lblTitle, lblSub, btnCloseTop, divider, scrollHist, btnCloseBottom });

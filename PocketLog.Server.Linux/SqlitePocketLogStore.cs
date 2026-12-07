@@ -356,9 +356,6 @@ CREATE INDEX IF NOT EXISTS idx_dm_unread ON DirectMessages(ReceiverID, IsRead);"
                 using var r = cmdCB.ExecuteReader();
                 while (r.Read()) res.CategoryBudgets[r.GetString(0)] = r.GetInt32(1);
             }
-            res.MonthlyBudget = res.CategoryBudgets.Values.Where(v => v > 0).Sum();
-            res.MonthlyBudget = res.CategoryBudgets.Values.Where(v => v > 0).Sum();
-            res.MonthlyBudget = res.CategoryBudgets.Values.Where(v => v > 0).Sum();
 
             var friendIds = new HashSet<int>();
             var outgoingPendingIds = new HashSet<int>();
@@ -984,11 +981,6 @@ CREATE INDEX IF NOT EXISTS idx_dm_unread ON DirectMessages(ReceiverID, IsRead);"
                     cmd.Parameters.AddWithValue("@lim", req.NewLimit);
                     cmd.ExecuteNonQuery();
                 }
-
-                using var syncCmd = conn.CreateCommand();
-                syncCmd.CommandText = "UPDATE Users SET MonthlyBudget = (SELECT IFNULL(SUM(BudgetLimit), 0) FROM UserCategoryBudgets WHERE UserID = @uid) WHERE UserID = @uid";
-                syncCmd.Parameters.AddWithValue("@uid", req.UserId);
-                syncCmd.ExecuteNonQuery();
             }
         }
 

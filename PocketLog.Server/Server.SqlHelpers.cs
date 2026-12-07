@@ -838,13 +838,6 @@ ELSE
                         cmd.ExecuteNonQuery();
                     }
                 }
-
-                using (SqlCommand syncTotal = new SqlCommand(
-                    "UPDATE Users SET MonthlyBudget = ISNULL((SELECT SUM(BudgetLimit) FROM UserCategoryBudgets WHERE UserID = @uid), 0) WHERE UserID = @uid", conn))
-                {
-                    syncTotal.Parameters.AddWithValue("@uid", req.UserId);
-                    syncTotal.ExecuteNonQuery();
-                }
             }
         }
 
