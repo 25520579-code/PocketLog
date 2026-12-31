@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PocketLog — Chia sẻ khoảnh khắc • Chia bill sòng phẳng</title>
+  <meta name="description" content="PocketLog là ứng dụng Desktop Windows (.NET 8) kết hợp chia sẻ ảnh khoảnh khắc thời gian thực, nhắn tin 1-1, quản lý chi tiêu cá nhân và chia hóa đơn nhóm sòng phẳng. Miễn phí tải về." />
+  <meta property="og:title" content="PocketLog — Chia sẻ khoảnh khắc • Chia bill sòng phẳng" />
+  <meta property="og:description" content="Ứng dụng Desktop chia sẻ khoảnh khắc và quản lý chi tiêu cá nhân, chia hóa đơn 2 chiều thời gian thực — Đồ án NT106 Nhóm 10 (UIT)." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%235B4CF5'/%3E%3Cstop offset='100%25' stop-color='%230EA5E9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='14' y='21' width='36' height='24' rx='7' fill='%23fff'/%3E%3Ccircle cx='32' cy='33' r='6.5' fill='%235B4CF5'/%3E%3Ccircle cx='43' cy='27' r='2.2' fill='%230EA5E9'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a href="#top" class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="36" height="36">
+            <defs>
+              <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#5B4CF5" />
+                <stop offset="100%" stop-color="#0EA5E9" />
+              </linearGradient>
+            </defs>
+            <rect width="64" height="64" rx="16" fill="url(#brandGrad)" />
+            <rect x="14" y="21" width="36" height="24" rx="7" fill="#ffffff" />
+            <circle cx="32" cy="33" r="6.5" fill="#5B4CF5" />
+            <circle cx="43" cy="27" r="2.2" fill="#0EA5E9" />
+          </svg>
+        </span>
+        <span class="brand-text">PocketLog</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Điều hướng chính">
+        <a href="#features">Tính năng</a>
+        <a href="#download">Tải về</a>
+        <a href="#guide">Hướng dẫn</a>
+        <a href="#tech">Kỹ thuật</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="themeToggle" class="icon-btn" type="button" aria-label="Chuyển chế độ Sáng/Tối" title="Chuyển chế độ Sáng/Tối">
+          <span class="theme-icon-sun" aria-hidden="true">☀️</span>
+          <span class="theme-icon-moon" aria-hidden="true">🌙</span>
+        </button>
+        <a href="#download" class="btn btn-primary btn-sm">Tải miễn phí</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="pill-badge">
+            <span class="pulse-dot"></span>
+            <span>Đồ án NT106 • UIT Nhóm 10 • <strong id="heroVersion">v1.0.0</strong></span>
+          </div>
+
+          <h1>
+            Chia sẻ khoảnh khắc,<br />
+            <span class="grad-text">chia bill sòng phẳng.</span>
+          </h1>
+
+          <p class="hero-lead">
+            <strong>PocketLog</strong> là ứng dụng Desktop miễn phí cho Windows kết hợp bảng tin ảnh khoảnh khắc kiểu Locket, nhắn tin 1-1 thời gian thực cùng sổ chi tiêu cá nhân và chia hóa đơn 2 chiều ngay cùng nhóm bạn.
+          </p>
+
+          <div class="hero-cta">
+            <a id="primaryDownloadBtn" href="https://github.com/25520579-code/PocketLog/releases/latest/download/PocketLog-Win64.zip" class="btn btn-primary btn-lg">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Tải cho Windows (64-bit)</span>
+            </a>
+            <a href="https://github.com/25520579-code/PocketLog" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-lg">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.08 11.08 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+              <span>Xem GitHub</span>
+            </a>
+          </div>
+
+          <div class="hero-meta">
+            <span>Windows 10/11 (x64)</span>
+            <span class="dot">•</span>
+            <span>Không cần cài .NET</span>
+            <span class="dot">•</span>
+            <span id="heroFileSize">Bản chạy ngay (.ZIP)</span>
+            <span class="dot">•</span>
+            <span>Mã hóa TLS 1.2/1.3</span>
+          </div>
+        </div>
+
+        <!-- INTERACTIVE APP PREVIEW -->
+        <div class="hero-visual">
+          <div class="app-window">
+            <div class="app-titlebar">
+              <div class="app-title-left">
+                <span class="mini-logo"></span>
+                <strong>PocketLog</strong>
+              </div>
+              <div class="app-server-pill">Cloud: 20.239.65.18:8888</div>
+              <div class="win-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+            </div>
+
+            <div class="app-banner">
+              <div>
+                <div class="app-banner-title">PocketLog Desktop</div>
+                <div class="app-banner-sub">Chia sẻ khoảnh khắc • Chia bill sòng phẳng</div>
+              </div>
+              <span class="tls-chip">🔒 TLS 1.2/1.3</span>
+            </div>
+
+            <div class="preview-tabs" role="tablist" aria-label="Xem trước màn hình PocketLog">
+              <button class="preview-tab active" data-tab="feed" role="tab" aria-selected="true">Bảng tin</button>
+              <button class="preview-tab" data-tab="camera" role="tab" aria-selected="false">Chụp ảnh</button>
+              <button class="preview-tab" data-tab="expense" role="tab" aria-selected="false">Chi tiêu</button>
+              <button class="preview-tab" data-tab="chat" role="tab" aria-selected="false">Chat 1-1</button>
+            </div>
+
+            <!-- TAB 1: FEED -->
+            <div class="preview-pane active" data-pane="feed">
+              <div class="story-strip">
+                <div class="story-item"><span class="avatar av-1">H<i class="online"></i></span><small>Hoàng</small></div>
+                <div class="story-item"><span class="avatar av-2">G<i class="online"></i></span><small>Huy</small></div>
+                <div class="story-item"><span class="avatar av-3">T<i class="online"></i></span><small>Hưng</small></div>
+                <div class="story-item"><span class="avatar av-4">M</span><small>Minh</small></div>
+              </div>
+              <div class="mock-post">
+                <div class="mock-post-photo">
+                  <span class="post-cat-badge">🍜 Đồ ăn/Thức uống</span>
+                  <span class="post-price-badge">240.000đ • Chia 3</span>
+                  <div class="photo-caption">Bún bò chiều thi xong ở làng ĐH 😋</div>
+                </div>
+                <div class="mock-post-footer">
+                  <span><strong>Hoàng</strong> cùng Huy, Hưng • Vừa xong</span>
+                  <span class="like-pill">❤️ 3</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 2: CAMERA -->
+            <div class="preview-pane" data-pane="camera">
+              <div class="mock-camera-box">
+                <div class="viewfinder">
+                  <span>📷 Webcam / Chọn tệp / Dán Ctrl+V</span>
+                </div>
+                <div class="mock-controls">
+                  <div class="mock-row">
+                    <span class="chip chip-muted">Khoảnh khắc (mặc định)</span>
+                    <span class="chip chip-active">Gắn tag: Huy, Hưng</span>
+                  </div>
+                  <div class="mock-row">
+                    <span class="chip">🍜 Ăn uống</span>
+                    <span class="chip">⛽ Xăng cộ</span>
+                    <span class="chip">🏠 Tiền trọ</span>
+                    <span class="chip">🛒 Mua sắm</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 3: EXPENSE -->
+            <div class="preview-pane" data-pane="expense">
+              <div class="mock-expense">
+                <div class="donut-row">
+                  <div class="donut-ring">
+                    <div class="donut-inner">
+                      <strong>62%</strong>
+                      <small>Tháng 12</small>
+                    </div>
+                  </div>
+                  <div class="wallet-col">
+                    <div class="wallet-card wallet-in">
+                      <small>Bạn bè nợ bạn</small>
+                      <strong>+160.000đ</strong>
+                    </div>
+                    <div class="wallet-card wallet-out">
+                      <small>Bạn đang nợ</small>
+                      <strong>-85.000đ</strong>
+                    </div>
+                  </div>
+                </div>
+                <div class="split-row">
+                  <span>🧾 Biên lai đã tải • Chờ chủ nợ xác nhận</span>
+                  <span class="badge-ok">Xuất .CSV</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 4: CHAT -->
+            <div class="preview-pane" data-pane="chat">
+              <div class="mock-chat">
+                <div class="chat-bubble in">Bill bún bò hồi chiều mỗi đứa 80k nha 👍</div>
+                <div class="chat-bubble out">Ok tui mới chuyển khoản rồi, gửi biên lai lên PocketLog luôn nè!</div>
+                <div class="chat-bubble in">Nhận được rồi, đã bấm xác nhận xong ✓</div>
+                <div class="chat-meta">Đẩy tin nhắn tức thì qua TLS • Đã đọc ✓✓</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Gọn nhẹ nhưng đủ hết nhu cầu hằng ngày</h2>
+          <p>Kết hợp chia sẻ khoảnh khắc cùng nhóm bạn với công cụ ghi chép và chia tiền rõ ràng.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="card">
+            <div class="card-icon">📷</div>
+            <h3>Chụp ảnh &amp; Dán nhanh Ctrl+V</h3>
+            <p>Chụp trực tiếp từ Webcam, chọn ảnh có sẵn hoặc dán từ clipboard. Mặc định là ảnh khoảnh khắc không tính tiền (vẫn gắn thẻ bạn bè), bật tính chi tiêu khi cần.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon">⚡</div>
+            <h3>Bảng tin Feed, Story &amp; Xóa bài</h3>
+            <p>Ảnh mới tự động hiện trên bảng tin bạn bè theo thời gian thực, có chấm xanh Online/Offline, thả tim, Bộ sưu tập cá nhân và quyền xóa bài mình đã đăng.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon">🧾</div>
+            <h3>Chia hóa đơn 2 chiều sòng phẳng</h3>
+            <p>Tự động chia đều số tiền cho các bạn được gắn thẻ, tách rõ phần mình nợ và bạn bè nợ. Người nợ gửi ảnh biên lai chuyển khoản, chủ nợ bấm xác nhận chốt bill.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon">📊</div>
+            <h3>Biểu đồ Donut &amp; Ngân sách tự nhập</h3>
+            <p>Thống kê theo 6 danh mục chuẩn, tự nhập ngân sách tháng và hạn mức từng mục độc lập, cảnh báo vượt mức, xem lịch sử từng danh mục, Reset theo tháng và xuất CSV mở bằng Excel.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon">💬</div>
+            <h3>Kết bạn &amp; Nhắn tin 1-1 trực tiếp</h3>
+            <p>Tìm kiếm người dùng hỗ trợ tiếng Việt có dấu, gửi/chấp nhận lời mời kết bạn, hủy kết bạn và trò chuyện 1-1 thời gian thực kèm đếm tin nhắn chưa đọc.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon">🌗</div>
+            <h3>Sáng/Tối &amp; Màn hình 2 cột rộng</h3>
+            <p>Chuyển nhanh giữa giao diện Sáng và Tối, sửa tên/ID/ảnh đại diện vuông 200×200 ngay ở góc trên. Tự động mở bố cục 2 cột song song khi phóng to cửa sổ.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- DOWNLOAD -->
+    <section id="download" class="section section-alt">
+      <div class="container">
+        <div class="download-box">
+          <div class="download-main">
+            <span class="tag-pill">Bản phát hành chính thức cho Windows</span>
+            <h2>Tải PocketLog về máy ngay</h2>
+            <p>
+              File đóng gói sẵn toàn bộ thư viện <strong>.NET 8</strong> — chỉ cần tải về, giải nén và mở <strong>PocketLog.Client.exe</strong> là chạy ngay, không cần cài đặt thêm gì.
+            </p>
+
+            <div class="download-actions">
+              <a id="sectionDownloadBtn" href="https://github.com/25520579-code/PocketLog/releases/latest/download/PocketLog-Win64.zip" class="btn btn-primary btn-lg">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Tải PocketLog-Win64.zip</span>
+              </a>
+              <a href="https://github.com/25520579-code/PocketLog/releases" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-lg">
+                Trang GitHub Releases
+              </a>
+            </div>
+
+            <p id="releaseNoteLine" class="release-meta">
+              Phiên bản mới nhất từ GitHub Releases • Miễn phí • Mã nguồn mở học thuật
+            </p>
+          </div>
+
+          <div class="download-side">
+            <div class="info-card">
+              <h4>Thông tin kết nối mặc định</h4>
+              <ul>
+                <li><strong>Server Cloud:</strong> 20.239.65.18 : 8888 (điền sẵn)</li>
+                <li><strong>Giờ bật Cloud:</strong> 07:00 – 00:00 mỗi ngày (giờ VN)</li>
+                <li><strong>Chạy mạng LAN:</strong> Bấm nút <em>Dò Server LAN</em> (UDP 8889)</li>
+                <li><strong>Hệ điều hành:</strong> Windows 10 / 11 (64-bit)</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- GUIDE -->
+    <section id="guide" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Bắt đầu chỉ trong 3 bước</h2>
+          <p>Hướng dẫn nhanh dành cho lần chạy đầu tiên trên Windows.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-num">1</div>
+            <h3>Tải và giải nén</h3>
+            <p>Tải tệp <strong>PocketLog-Win64.zip</strong> từ nút phía trên rồi giải nén vào một thư mục trên máy tính.</p>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">2</div>
+            <h3>Mở PocketLog.Client.exe</h3>
+            <p>Bấm đúp để chạy. Nếu Windows SmartScreen hiện cảnh báo ứng dụng chưa ký số, chọn <strong>More info → Run anyway</strong>.</p>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">3</div>
+            <h3>Tạo tài khoản và dùng ngay</h3>
+            <p>Chuyển sang mục <strong>Tạo tài khoản</strong>, nhập Tên hiển thị, ID và Mật khẩu. Server Cloud đã được điền sẵn để kết nối ngay.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TECH -->
+    <section id="tech" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Kiến trúc mạng và bảo mật</h2>
+          <p>Đồ án môn Lập trình mạng căn bản (NT106.R13 — Trường ĐH Công nghệ Thông tin, ĐHQG TP.HCM).</p>
+        </div>
+
+        <div class="tech-grid">
+          <div class="tech-item">
+            <strong>TCP 8888 + Khung 4 byte JSON</strong>
+            <p>Đóng gói tiền tố độ dài 4 byte (Int32) trước chuỗi JSON UTF-8 chống dính gói và cắt gói khi truyền ảnh lớn.</p>
+          </div>
+          <div class="tech-item">
+            <strong>TLS 1.2/1.3 &amp; PBKDF2-SHA256</strong>
+            <p>Mã hóa toàn bộ đường truyền qua SslStream kèm ghim vân tay chứng chỉ (TOFU) và băm mật khẩu một chiều có muối.</p>
+          </div>
+          <div class="tech-item">
+            <strong>UDP Broadcast 8889 (LAN)</strong>
+            <p>Tự động dò tìm địa chỉ IP và cổng của máy chủ trong mạng nội bộ không cần gõ tay khi demo LAN.</p>
+          </div>
+          <div class="tech-item">
+            <strong>Linux Docker &amp; Chống Spam</strong>
+            <p>Đóng gói gọn nhẹ trên Azure VM với SQLite WAL, bộ đệm ảnh LRU và bộ giới hạn tốc độ chống spam/quá tải.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>PocketLog — Nhóm 10 (NT106.R13 • UIT)</strong>
+        <p class="footer-sub">GVHD: ThS. Đỗ Thị Hương Lan • Thành viên: Trần Gia Huy (25520734), Đỗ Huy Hoàng (25520579), Thập Thế Hưng (25520655)</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/25520579-code/PocketLog" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/25520579-code/PocketLog/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="#top">Lên đầu trang ↑</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
