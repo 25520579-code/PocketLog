@@ -59,7 +59,7 @@
         <div class="hero-copy">
           <div class="pill-badge">
             <span class="pulse-dot"></span>
-            <span>Đồ án NT106 • UIT Nhóm 10 • <strong id="heroVersion">v1.0.0</strong></span>
+            <span>Đồ án NT106 • UIT Nhóm 10 • <strong id="heroVersion">v1.0.1</strong></span>
           </div>
 
           <h1>
@@ -268,26 +268,30 @@
             <div class="download-actions">
               <a id="sectionDownloadBtn" href="https://github.com/25520579-code/PocketLog/releases/latest/download/PocketLog-Win64.zip" class="btn btn-primary btn-lg">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>Tải PocketLog-Win64.zip</span>
+                <span>Tải App Client (.ZIP)</span>
+              </a>
+              <a id="serverLanDownloadBtn" href="https://github.com/25520579-code/PocketLog/releases/latest/download/PocketLog-Server-LAN-Win64.zip" class="btn btn-secondary btn-lg">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>
+                <span>Tải Server LAN / Dùng riêng</span>
               </a>
               <a href="https://github.com/25520579-code/PocketLog/releases" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-lg">
-                Trang GitHub Releases
+                GitHub Releases
               </a>
             </div>
 
             <p id="releaseNoteLine" class="release-meta">
-              Phiên bản mới nhất từ GitHub Releases • Miễn phí • Mã nguồn mở học thuật
+              Bản Client kết nối Cloud/LAN • Bản Server LAN gọn nhẹ tích hợp sẵn SQLite (không cần cài SQL Server)
             </p>
           </div>
 
           <div class="download-side">
             <div class="info-card">
-              <h4>Thông tin kết nối mặc định</h4>
+              <h4>3 chế độ kết nối linh hoạt</h4>
               <ul>
-                <li><strong>Server Cloud:</strong> 20.239.65.18 : 8888 (điền sẵn)</li>
-                <li><strong>Giờ bật Cloud:</strong> 07:00 – 00:00 mỗi ngày (giờ VN)</li>
-                <li><strong>Chạy mạng LAN:</strong> Bấm nút <em>Dò Server LAN</em> (UDP 8889)</li>
-                <li><strong>Hệ điều hành:</strong> Windows 10 / 11 (64-bit)</li>
+                <li><strong>Dùng Cloud (mặc định):</strong> 20.239.65.18 : 8888 (bật 07:00 – 00:00 VN)</li>
+                <li><strong>Dùng riêng 1 máy (offline):</strong> Mở <em>Server LAN</em> + Client nhập 127.0.0.1 : 8888</li>
+                <li><strong>Dùng nhóm mạng LAN:</strong> 1 máy mở <em>Server LAN</em>, máy khác bấm <em>Dò Server LAN</em> (UDP 8889)</li>
+                <li><strong>Yêu cầu:</strong> Windows 10 / 11 (64-bit), không cần cài .NET hay SQL Server</li>
               </ul>
             </div>
           </div>
