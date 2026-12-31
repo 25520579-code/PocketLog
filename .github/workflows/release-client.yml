@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tên phiên bản phát hành (VD: v1.0.0)'
+        description: 'Tên phiên bản phát hành (VD: v1.0.1)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.0.1'
 
 permissions:
   contents: write
@@ -40,21 +40,60 @@ jobs:
 
           @"
           ======================================================
-             HƯỚNG DẪN CHẠY POCKETLOG (BẢN CHẠY NGAY - WIN 64)
+             HƯỚNG DẪN CHẠY POCKETLOG (BẢN NGƯỜI DÙNG - WIN 64)
           ======================================================
           1. Giải nén thư mục rồi bấm đúp vào file 'PocketLog.Client.exe'
              (Đã đóng gói sẵn .NET 8, KHÔNG cần cài thêm gì).
           2. Nếu Windows SmartScreen hiện bảng cảnh báo:
              -> Bấm 'More info' -> Bấm 'Run anyway'.
-          3. Địa chỉ Server Cloud (20.239.65.18 : 8888) đã điền sẵn!
-             -> Chuyển sang tab 'Tạo tài khoản' để đăng ký (Tên, ID, Mật khẩu).
-             -> Có thể bấm 'Dò Server LAN' (UDP 8889) khi chạy mạng nội bộ.
-             -> Lưu ý: Server Cloud tự động hoạt động từ 07:00 đến 00:00 mỗi ngày.
+          3. Kết nối:
+             -> Mặc định điền sẵn Server Cloud (20.239.65.18 : 8888, mở 07:00 - 00:00 VN).
+             -> Dùng riêng trên 1 máy: mở thêm Server LAN rồi nhập IP 127.0.0.1 cổng 8888.
+             -> Dùng chung mạng LAN / Wi-Fi: bấm nút 'Dò Server LAN' (UDP 8889).
+          4. Lần đầu mở app, chuyển sang tab 'Tạo tài khoản' để đăng ký (Tên, ID, Mật khẩu).
           ======================================================
           "@ | Set-Content -Path release_stage/PocketLog/HUONG_DAN_CHAY.txt -Encoding UTF8
 
+          Remove-Item -Path release_stage/PocketLog/*.pdb -Force -ErrorAction SilentlyContinue
           Compress-Archive -Path release_stage/PocketLog/* -DestinationPath PocketLog-Win64.zip -Force
           Get-Item PocketLog-Win64.zip | Select-Object Name, Length
+
+      - name: Publish PocketLog Server LAN Compact (Win-x64 SQLite Single-File)
+        shell: pwsh
+        run: |
+          dotnet publish PocketLog.Server.Linux/PocketLog.Server.Linux.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -o release_stage/PocketLog_Server_LAN
+
+          Rename-Item -Path release_stage/PocketLog_Server_LAN/PocketLog.Server.Linux.exe -NewName PocketLog.Server.LAN.exe -Force
+
+          @"
+          ==============================================================
+             HƯỚNG DẪN CHẠY POCKETLOG SERVER LAN / DÙNG RIÊNG (SQLITE)
+          ==============================================================
+          Bản Server nhỏ gọn đóng gói sẵn .NET 8 + SQLite (KHÔNG cần cài SQL Server).
+
+          1. Giải nén thư mục rồi bấm đúp vào 'PocketLog.Server.LAN.exe'.
+             - Nếu Windows Defender Firewall hỏi quyền mạng: bấm 'Allow access' (Private).
+             - Server tự tạo CSDL SQLite, thư mục ảnh và chứng chỉ TLS trong 'ServerData'.
+             - Tự mở TCP 8888 (mã hóa TLS) và UDP 8889 (phản hồi Dò Server LAN).
+
+          2. Kết nối từ PocketLog.Client.exe:
+             - Dùng riêng 1 máy (offline): nhập IP '127.0.0.1', cổng '8888'.
+             - Dùng nhóm chung Wi-Fi / LAN: bấm nút 'Dò Server LAN' trên Client.
+
+          3. Nhấn Ctrl + C trong cửa sổ đen để tắt Server an toàn.
+          ==============================================================
+          "@ | Set-Content -Path release_stage/PocketLog_Server_LAN/HUONG_DAN_SERVER_LAN.txt -Encoding UTF8
+
+          Remove-Item -Path release_stage/PocketLog_Server_LAN/*.pdb -Force -ErrorAction SilentlyContinue
+          Compress-Archive -Path release_stage/PocketLog_Server_LAN/* -DestinationPath PocketLog-Server-LAN-Win64.zip -Force
+          Get-Item PocketLog-Server-LAN-Win64.zip | Select-Object Name, Length
 
       - name: Create or update GitHub Release
         shell: pwsh
@@ -64,14 +103,16 @@ jobs:
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
           $notes = @"
           ### PocketLog $tag (Windows 64-bit — Bản chạy ngay)
-          - Đóng gói sẵn .NET 8, không cần cài thêm thư viện.
-          - Đầy đủ tính năng: Chia sẻ khoảnh khắc, Camera/Ctrl+V, Nhắn tin 1-1 realtime, Kết bạn, Hồ sơ/Avatar, Chia bill 2 chiều, Biểu đồ Donut, Ngân sách độc lập, Reset tháng, Xuất CSV, Dò Server LAN (UDP 8889) và mã hóa đường truyền TLS 1.2/1.3.
+          Gồm 2 gói đóng gói sẵn .NET 8 (không cần cài thêm thư viện hay SQL Server):
+          1. **PocketLog-Win64.zip** — Ứng dụng người dùng (`PocketLog.Client.exe`), kết nối sẵn Cloud hoặc LAN/Local.
+          2. **PocketLog-Server-LAN-Win64.zip** — Bản máy chủ nhỏ gọn tích hợp SQLite (`PocketLog.Server.LAN.exe`), dùng để chạy riêng 1 máy (`127.0.0.1:8888`) hoặc tự mở Server cho nhóm trong mạng LAN (hỗ trợ UDP 8889 Dò Server LAN + TLS 1.2/1.3).
+
           - Trang giới thiệu: https://25520579-code.github.io/PocketLog/
           "@
 
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag PocketLog-Win64.zip --clobber
+            gh release upload $tag PocketLog-Win64.zip PocketLog-Server-LAN-Win64.zip --clobber
           } else {
-            gh release create $tag PocketLog-Win64.zip --title "PocketLog $tag (Windows 64-bit)" --notes $notes --latest
+            gh release create $tag PocketLog-Win64.zip PocketLog-Server-LAN-Win64.zip --title "PocketLog $tag (Client + Server LAN)" --notes $notes --latest
           }

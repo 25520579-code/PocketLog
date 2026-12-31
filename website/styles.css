@@ -168,6 +168,18 @@ html[data-theme="dark"] .theme-icon-moon { display: none; }
   box-shadow: 0 14px 30px rgba(91, 76, 245, 0.36);
 }
 
+.btn-secondary {
+  color: var(--primary);
+  background: var(--surface-soft);
+  border: 1px solid color-mix(in srgb, var(--primary) 38%, var(--border));
+}
+
+.btn-secondary:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(91, 76, 245, 0.16);
+}
+
 .btn-ghost,
 .btn-outline {
   color: var(--text);
